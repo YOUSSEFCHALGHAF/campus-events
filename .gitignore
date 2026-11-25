@@ -1,0 +1,15 @@
+# Dépendances
+node_modules/
+
+# Secrets : ne jamais commiter .env
+.env
+
+# Fichiers générés
+dist/
+coverage/
+*.log
+
+# Système / éditeur
+.DS_Store
+Thumbs.db
+.vscode/
