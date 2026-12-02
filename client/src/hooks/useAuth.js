@@ -1,0 +1,9 @@
+import { useContext } from 'react';
+import { AuthContext } from '../context/auth-context';
+
+// Raccourci : const { user, login, logout } = useAuth();
+export function useAuth() {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth doit être utilisé à l’intérieur de <AuthProvider>');
+  return ctx;
+}
