@@ -1,29 +1,23 @@
-const express = require('express');
-const cors = require('cors');
-const morgan = require('morgan');
-const { clientUrl } = require('./config/env');
-const authRoutes = require('./routes/auth.routes');
-const eventRoutes = require('./routes/event.routes');
-const meRoutes = require('./routes/me.routes');
-const commentRoutes = require('./routes/comment.routes');
-const { notFound, errorHandler } = require('./middlewares/errorHandler');
+import express from 'express';
+import cors from 'cors';
+import morgan from 'morgan';
+import { env } from './config/env.js';
+import apiRoutes from './routes/index.js';
+import { notFound } from './middlewares/notFound.js';
+import { errorHandler } from './middlewares/errorHandler.js';
 
+// L'application est créée ici, sans démarrer le serveur :
+// les tests l'importent directement avec supertest.
 const app = express();
 
-// Seuls les frontends autorisés peuvent appeler l'API depuis un navigateur.
-// CLIENT_URL peut contenir plusieurs adresses séparées par des virgules (local + site déployé).
-const allowedOrigins = clientUrl.split(',').map((url) => url.trim()).filter(Boolean);
-app.use(cors({ origin: allowedOrigins }));
-app.use(express.json({ limit: '100kb' }));     // lit le corps JSON des requêtes
-if (process.env.NODE_ENV !== 'test') app.use(morgan('dev')); // journal des requêtes dans la console
+app.use(cors({ origin: env.clientUrl })); // CORS limité au frontend (NF-S5)
+app.use(express.json({ limit: '100kb' }));
+if (env.nodeEnv === 'development') app.use(morgan('dev'));
 
 app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
-app.use('/api/auth', authRoutes);
-app.use('/api/events', eventRoutes);
-app.use('/api/me', meRoutes);
-app.use('/api/comments', commentRoutes);
+app.use('/api', apiRoutes);
 
-app.use(notFound);       // toujours après les routes
-app.use(errorHandler);   // toujours en dernier
+app.use(notFound);      // route inconnue → 404
+app.use(errorHandler);  // middleware d'erreurs centralisé (NF-Q2)
 
-module.exports = app;
+export default app;

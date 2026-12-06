@@ -1,35 +1,40 @@
-const asyncHandler = require('../utils/asyncHandler');
-const eventService = require('../services/event.service');
+import * as eventService from '../services/event.service.js';
+import { serializeEvent } from '../utils/serializeEvent.js';
 
-const list = asyncHandler(async (req, res) => {
-  res.json(await eventService.list(req.validatedQuery));
-});
+// GET /api/events?q=&category=&page=&limit= → 200 { items, page, limit, total, totalPages }
+export async function list(req, res) {
+  const result = await eventService.list(req.validatedQuery);
+  res.json({ ...result, items: result.items.map((e) => serializeEvent(e, req.user?.id)) });
+}
 
-const getById = asyncHandler(async (req, res) => {
-  res.json(await eventService.getById(req.params.id));
-});
+// GET /api/events/:id → 200 event | 404
+export async function getById(req, res) {
+  const event = await eventService.getById(req.params.id);
+  res.json(serializeEvent(event, req.user?.id));
+}
 
-const create = asyncHandler(async (req, res) => {
+// POST /api/events → 201 event | 422
+export async function create(req, res) {
   const event = await eventService.create(req.body, req.user.id);
-  res.status(201).json(event);
-});
+  res.status(201).json(serializeEvent(event, req.user.id));
+}
 
-const update = asyncHandler(async (req, res) => {
-  res.json(await eventService.update(req.event, req.body));
-});
+// PUT /api/events/:id → 200 event | 403 | 404 | 409 | 422
+export async function update(req, res) {
+  const event = await eventService.update(req.event, req.body);
+  res.json(serializeEvent(event, req.user.id));
+}
 
-const remove = asyncHandler(async (req, res) => {
+// DELETE /api/events/:id → 204 | 403 | 404
+export async function remove(req, res) {
   await eventService.remove(req.event);
   res.status(204).end();
-});
+}
 
-// F16 (bonus) : liste des inscrits au format CSV (ouvrable dans Excel)
-const exportParticipants = asyncHandler(async (req, res) => {
+// GET /api/events/:id/participants.csv → fichier CSV (bonus F16)
+export async function exportCsv(req, res) {
   const csv = await eventService.participantsCsv(req.event);
-  const fileName = `inscrits-${req.event.id}.csv`;
-  res.set('Content-Type', 'text/csv; charset=utf-8');
-  res.set('Content-Disposition', `attachment; filename="${fileName}"`);
-  res.send('\uFEFF' + csv); // BOM : Excel affiche correctement les accents
-});
-
-module.exports = { list, getById, create, update, remove, exportParticipants };
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', `attachment; filename="inscrits-${req.event._id}.csv"`);
+  res.send(csv);
+}

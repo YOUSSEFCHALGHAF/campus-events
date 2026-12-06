@@ -1,9 +1,11 @@
-const mongoose = require('mongoose');
+import mongoose from 'mongoose';
 
-// Ouvre la connexion à MongoDB. Le serveur ne démarre que si elle réussit.
-async function connectDB(uri) {
+export async function connectDB(uri) {
+  mongoose.set('strictQuery', true);
   await mongoose.connect(uri);
-  console.log(`MongoDB connecté : ${mongoose.connection.name}`);
+  console.log(`MongoDB connecté : ${mongoose.connection.host}/${mongoose.connection.name}`);
 }
 
-module.exports = connectDB;
+export async function disconnectDB() {
+  await mongoose.disconnect();
+}

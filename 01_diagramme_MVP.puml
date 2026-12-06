@@ -1,0 +1,178 @@
+' =====================================================================
+' CampusEvents — 1. DIAGRAMME MVP (Minimum Viable Product)
+' ---------------------------------------------------------------------
+' Ce fichier contient DEUX diagrammes :
+'   1a. Le périmètre du MVP : quelles fonctionnalités font partie de la
+'       version minimale livrable (F1 à F8, 12 pts) et ce qui vient après.
+'   1b. L'architecture technique du MVP : comment les parties
+'       (React, Express, MongoDB) communiquent.
+' =====================================================================
+
+@startuml MVP_Perimetre
+title Diagramme MVP — périmètre du produit minimum viable (CampusEvents v1.0)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam rectangle {
+  RoundCorner 12
+  BorderColor #555555
+}
+skinparam package {
+  BorderColor #555555
+  FontStyle bold
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : le cœur du MVP = les 8 fonctionnalités obligatoires (O)
+' Regroupées en 3 modules métier.
+' ---------------------------------------------------------------
+package "MVP v1.0 — fonctionnalités obligatoires (O) — 12 pts" as MVP #E3F2FD {
+
+  package "Module Authentification" as MOD_AUTH {
+    rectangle "F1\nInscription / Connexion\n(register, login, JWT)" as F1 #FFFFFF
+    rectangle "F2\nSession et pages protégées\n(jeton conservé, redirection)" as F2 #FFFFFF
+  }
+
+  package "Module Événements" as MOD_EVT {
+    rectangle "F3\nListe des événements\nà venir, triés par date" as F3 #FFFFFF
+    rectangle "F4\nRecherche et filtre\n(côté API)" as F4 #FFFFFF
+    rectangle "F5\nDétail d'un événement\n(inscrits / capacité)" as F5 #FFFFFF
+    rectangle "F6\nPublication\n(validation API)" as F6 #FFFFFF
+    rectangle "F7\nModification / Suppression\n(403 si non organisateur)" as F7 #FFFFFF
+  }
+
+  package "Module Inscriptions" as MOD_INS {
+    rectangle "F8\nInscription / Désinscription\n+ règle des places (409)\n+ page Mes inscriptions" as F8 #FFF3E0
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : les incréments après le MVP
+' ---------------------------------------------------------------
+package "Incrément v1.1 — souhaitées (S) — +3 pts" as INC1 #E8F5E9 {
+  rectangle "F9\nMes événements organisés" as F9 #FFFFFF
+  rectangle "F10\nPagination" as F10 #FFFFFF
+  rectangle "F11\nCommentaires" as F11 #FFFFFF
+  rectangle "F12\nProfil utilisateur" as F12 #FFFFFF
+  rectangle "F13\nRôle administrateur" as F13 #FFFFFF
+}
+
+package "Incrément v1.2 — bonus (B) — +2 pts max" as INC2 #F3E5F5 {
+  rectangle "F14\nFavoris" as F14 #FFFFFF
+  rectangle "F15\nImage (Multer)" as F15 #FFFFFF
+  rectangle "F16\nExport CSV" as F16 #FFFFFF
+  rectangle "F17\nIndustrialisation\n(Docker, tests, Swagger)" as F17 #FFFFFF
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : les dépendances entre fonctionnalités
+' (A ..> B : « A a besoin de B pour fonctionner »)
+' ---------------------------------------------------------------
+F2 ..> F1 : requiert
+F4 ..> F3 : affine
+F5 ..> F3 : ouvert depuis
+F6 ..> F2 : page protégée
+F7 ..> F6 : réutilise EventForm
+F8 ..> F5 : bouton S'inscrire
+F8 ..> F2 : utilisateur connecté
+
+F9 ..> F8 : liste des inscrits
+F10 ..> F3
+F11 ..> F5
+F12 ..> F1
+F13 ..> F7 : étend les droits
+
+F14 ..> F5
+F15 ..> F6
+F16 ..> F9
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : la règle de priorité (note)
+' ---------------------------------------------------------------
+note bottom of MVP
+  <b>Définition du MVP</b> : un étudiant peut créer un compte,
+  trouver un événement, s'y inscrire dans la limite des places,
+  et publier / gérer ses propres événements.
+  Les incréments v1.1 et v1.2 ne commencent
+  qu'après la recette complète de F1 à F8.
+end note
+
+legend right
+  |= Couleur |= Signification |
+  |<#E3F2FD> | MVP v1.0 (obligatoire) |
+  |<#E8F5E9> | Incrément v1.1 (souhaité) |
+  |<#F3E5F5> | Incrément v1.2 (bonus) |
+  |<#FFF3E0> | Règle métier critique (places) |
+endlegend
+
+@enduml
+
+
+@startuml MVP_Architecture
+title Diagramme MVP — architecture technique (3 tiers)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam componentStyle rectangle
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : le poste client (navigateur) — application React
+' ---------------------------------------------------------------
+node "Navigateur — React (Vite) :5173" as CLIENT {
+  component "Pages\n(React Router)" as PAGES
+  component "Composants\nEventCard, EventForm,\nNavbar, ProtectedRoute" as COMPS
+  component "AuthContext\n(user, token, login, logout)" as CTX
+  component "Client HTTP unique\napi/client.js" as HTTP
+  storage "localStorage\n(token JWT)" as LS
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : le serveur — API REST Express organisée en couches
+' ---------------------------------------------------------------
+node "Serveur Node.js / Express :5000" as SERVER {
+  component "Routes\n/api/auth, /api/events, /api/me" as ROUTES
+  component "Middlewares\nauth (JWT), validate (Zod),\nisOwnerOrAdmin, errorHandler" as MW
+  component "Contrôleurs\nAuth, Event, Registration, Me" as CTRL
+  component "Services\n(logique métier,\nrègle des places)" as SRV
+  component "Modèles Mongoose\nUser, Event, Comment" as MODELS
+  file ".env\nJWT_SECRET, MONGO_URI" as ENV
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : la base de données
+' ---------------------------------------------------------------
+database "MongoDB :27017\ncampus-events" as DB {
+  collections "users" as C_USERS
+  collections "events" as C_EVENTS
+  collections "comments (S)" as C_COMMENTS
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : les flux
+' ---------------------------------------------------------------
+PAGES --> COMPS : affiche
+PAGES --> CTX : useAuth()
+PAGES --> HTTP : appels API
+CTX --> HTTP : login / me
+CTX --> LS : lit / écrit le jeton
+HTTP --> ROUTES : HTTP + JSON\nAuthorization: Bearer token\n(CORS limité au frontend)
+
+ROUTES --> MW
+MW --> CTRL
+CTRL --> SRV
+SRV --> MODELS
+MW ..> ENV : JWT_SECRET
+MODELS --> DB : Mongoose (MONGO_URI)
+
+note right of SRV
+  <b>Règle des places</b> :
+  findOneAndUpdate atomique
+  + $addToSet ; sinon 409
+end note
+
+note bottom of DB
+  Le navigateur ne parle jamais directement à MongoDB :
+  toutes les données passent par l'API.
+end note
+
+@enduml

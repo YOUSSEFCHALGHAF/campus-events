@@ -1,49 +1,55 @@
-const mongoose = require('mongoose');
-const Event = require('../models/Event');
-const ApiError = require('../utils/ApiError');
+import { Event } from '../models/Event.js';
+import { ApiError } from '../utils/ApiError.js';
 
-// F8 : s'inscrire à un événement — LA RÈGLE DES PLACES.
-// Vérification et écriture se font en UNE SEULE opération MongoDB (atomique) :
-// si deux étudiants cliquent en même temps sur la dernière place,
-// MongoDB applique les deux mises à jour l'une après l'autre sur le document,
-// et la seconde ne correspond plus au filtre -> null -> 409.
-async function register(eventId, userId) {
-  if (!mongoose.isValidObjectId(eventId)) throw ApiError.badRequest(`Identifiant invalide : ${eventId}`);
-
+// F8 — inscription avec LA RÈGLE DES PLACES (RG5, RG6, RG7).
+//
+// La vérification et l'écriture se font en UNE SEULE opération MongoDB
+// (findOneAndUpdate). MongoDB applique les mises à jour d'un même document
+// l'une après l'autre : si deux étudiants cliquent en même temps sur la
+// dernière place, la seconde requête ne correspond plus au filtre
+// (size(participants) < capacity devient faux) et reçoit null → 409.
+// Lire l'événement, tester en JavaScript puis enregistrer laisserait passer
+// les deux inscriptions (race condition).
+export async function register(eventId, userId) {
   const updated = await Event.findOneAndUpdate(
     {
       _id: eventId,
-      status: 'published',                                       // pas annulé
-      date: { $gt: new Date() },                                 // pas passé
-      participants: { $ne: userId },                             // pas déjà inscrit
-      $expr: { $lt: [{ $size: '$participants' }, '$capacity'] }, // il reste une place
+      status: 'published',                                       // RG7 : pas annulé
+      date: { $gt: new Date() },                                 // RG7 : pas passé
+      participants: { $ne: userId },                             // RG6 : pas déjà inscrit
+      $expr: { $lt: [{ $size: '$participants' }, '$capacity'] }, // RG5 : place libre
     },
-    { $addToSet: { participants: userId } },                     // ajoute l'id s'il n'y est pas déjà
-    { new: true }                                                // renvoie le document APRÈS la mise à jour
+    { $addToSet: { participants: userId } },
+    { new: true }
   ).populate('organizer', 'name');
 
   if (updated) return updated;
 
-  // La mise à jour n'a rien trouvé : on relit l'événement pour donner la bonne raison.
+  // Rien n'a été modifié : on relit l'événement pour donner la bonne raison.
   const event = await Event.findById(eventId);
   if (!event) throw ApiError.notFound('Événement introuvable');
+  if (event.participants.some((p) => String(p) === String(userId))) {
+    throw ApiError.conflict('Vous êtes déjà inscrit à cet événement');
+  }
   if (event.status === 'cancelled') throw ApiError.conflict('Cet événement a été annulé');
   if (event.date <= new Date()) throw ApiError.conflict('Cet événement est déjà passé');
-  if (event.participants.some((p) => p.toString() === userId)) throw ApiError.conflict('Vous êtes déjà inscrit à cet événement');
-  if (event.participants.length >= event.capacity) throw ApiError.conflict('Événement complet');
-  throw ApiError.conflict('Inscription impossible, réessayez');
+  throw ApiError.conflict('Événement complet');
 }
 
-// F8 : se désinscrire. $pull retire l'id du tableau (rien ne change s'il n'y était pas).
-async function unregister(eventId, userId) {
-  if (!mongoose.isValidObjectId(eventId)) throw ApiError.badRequest(`Identifiant invalide : ${eventId}`);
-  const event = await Event.findByIdAndUpdate(eventId, { $pull: { participants: userId } });
-  if (!event) throw ApiError.notFound('Événement introuvable');
+// F8 — désinscription : $pull retire l'utilisateur, la place est libérée.
+export async function unregister(eventId, userId) {
+  const event = await Event.findOneAndUpdate(
+    { _id: eventId, participants: userId },
+    { $pull: { participants: userId } },
+    { new: true }
+  );
+  if (event) return;
+  const exists = await Event.exists({ _id: eventId });
+  if (!exists) throw ApiError.notFound('Événement introuvable');
+  throw ApiError.notFound("Vous n'êtes pas inscrit à cet événement");
 }
 
-// Page « Mes inscriptions » : les événements dont je fais partie des participants.
-async function listForUser(userId) {
+// F8 — page « Mes inscriptions »
+export async function listForUser(userId) {
   return Event.find({ participants: userId }).sort({ date: 1 }).populate('organizer', 'name');
 }
-
-module.exports = { register, unregister, listForUser };

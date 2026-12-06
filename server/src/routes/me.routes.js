@@ -1,14 +1,17 @@
-const router = require('express').Router();
-const auth = require('../middlewares/auth');
-const validate = require('../middlewares/validate');
-const ctrl = require('../controllers/me.controller');
-const { profileSchema, passwordSchema } = require('../validators/me.validator');
+import { Router } from 'express';
+import * as ctrl from '../controllers/me.controller.js';
+import { auth } from '../middlewares/auth.js';
+import { validate } from '../middlewares/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { updateProfileSchema, changePasswordSchema } from '../validators/schemas.js';
 
-router.use(auth); // toutes les routes /api/me/* demandent un jeton
+const router = Router();
 
-router.get('/registrations', ctrl.myRegistrations); // 200, 401
-router.get('/events', ctrl.myEvents);               // 200, 401 (F9)
-router.put('/', validate(profileSchema), ctrl.updateProfile);            // 200, 401, 422 (F12)
-router.put('/password', validate(passwordSchema), ctrl.changePassword); // 204, 401, 422 (F12)
+router.use(auth); // toutes les routes /api/me exigent un jeton
 
-module.exports = router;
+router.get('/registrations', asyncHandler(ctrl.myRegistrations));
+router.get('/events', asyncHandler(ctrl.myEvents));
+router.put('/', validate({ body: updateProfileSchema }), asyncHandler(ctrl.updateProfile));
+router.put('/password', validate({ body: changePasswordSchema }), asyncHandler(ctrl.changePassword));
+
+export default router;

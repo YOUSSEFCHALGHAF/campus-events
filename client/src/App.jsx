@@ -1,45 +1,51 @@
-import { Route, Routes } from 'react-router-dom';
-import Navbar from './components/Navbar';
-import ProtectedRoute from './components/ProtectedRoute';
-import EventsList from './pages/EventsList';
-import EventDetail from './pages/EventDetail';
-import Login from './pages/Login';
-import Register from './pages/Register';
-import EventCreate from './pages/EventCreate';
-import EventEdit from './pages/EventEdit';
-import MyRegistrations from './pages/MyRegistrations';
-import MyEvents from './pages/MyEvents';
-import Profile from './pages/Profile';
-import NotFound from './pages/NotFound';
+import { useEffect } from 'react';
+import { Route, Routes, useLocation } from 'react-router-dom';
+import Navbar from './components/Navbar.jsx';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
+import EventsList from './pages/EventsList.jsx';
+import EventDetail from './pages/EventDetail.jsx';
+import Login from './pages/Login.jsx';
+import Register from './pages/Register.jsx';
+import EventEdit from './pages/EventEdit.jsx';
+import MyRegistrations from './pages/MyRegistrations.jsx';
+import MyEvents from './pages/MyEvents.jsx';
+import Profile from './pages/Profile.jsx';
+import NotFound from './pages/NotFound.jsx';
 
+// Routes de l'interface (cahier des charges, section 9.1)
 export default function App() {
+  const { pathname } = useLocation();
+  useEffect(() => { window.scrollTo(0, 0); }, [pathname]);
+
   return (
-    <>
+    <div className="app">
       <Navbar />
-      <main className="container page">
+      <main className="main">
         <Routes>
-          {/* Pages publiques */}
+          {/* Public */}
           <Route path="/" element={<EventsList />} />
           <Route path="/events/:id" element={<EventDetail />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
 
-          {/* Pages réservées (F2) */}
-          <Route path="/events/new" element={<ProtectedRoute><EventCreate /></ProtectedRoute>} />
-          <Route path="/events/:id/edit" element={<ProtectedRoute><EventEdit /></ProtectedRoute>} />
-          <Route path="/me/registrations" element={<ProtectedRoute><MyRegistrations /></ProtectedRoute>} />
-          <Route path="/me/events" element={<ProtectedRoute><MyEvents /></ProtectedRoute>} />
-          <Route path="/me/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          {/* Connecté (F2) */}
+          <Route element={<ProtectedRoute />}>
+            <Route path="/events/new" element={<EventEdit />} />
+            <Route path="/events/:id/edit" element={<EventEdit />} />
+            <Route path="/me/registrations" element={<MyRegistrations />} />
+            <Route path="/me/events" element={<MyEvents />} />
+            <Route path="/me/profile" element={<Profile />} />
+          </Route>
 
           <Route path="*" element={<NotFound />} />
         </Routes>
       </main>
       <footer className="footer">
-        <div className="container footer-inner">
-          <span>CampusEvents · les événements des clubs étudiants</span>
-          <span>Projet MPGL2 · Technologies Web Avancées · 2026/2027</span>
+        <div className="container spread">
+          <span>CampusEvents · Mini-projet Technologies Web Avancées · MPGL2 2026/2027</span>
+          <span>Polytech</span>
         </div>
       </footer>
-    </>
+    </div>
   );
 }

@@ -1,24 +1,19 @@
-const Event = require('../models/Event');
-const ApiError = require('../utils/ApiError');
+import { Event } from '../models/Event.js';
+import { ApiError } from '../utils/ApiError.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
 
-// À placer APRÈS auth. Charge l'événement :id et vérifie que l'utilisateur
-// connecté en est l'organisateur, ou qu'il est administrateur.
-// Le contrôle est fait côté serveur : un appel direct depuis Postman est aussi refusé (403).
-async function isOwnerOrAdmin(req, res, next) {
-  try {
-    const event = await Event.findById(req.params.id);
-    if (!event) throw ApiError.notFound('Événement introuvable');
+// Contrôle des droits CÔTÉ SERVEUR (RG9, NF-S4) :
+// seul l'organisateur de l'événement ou un administrateur peut continuer.
+// À placer après auth et validateObjectId. Place l'événement dans req.event.
+export const isOwnerOrAdmin = asyncHandler(async (req, res, next) => {
+  const event = await Event.findById(req.params.id);
+  if (!event) throw ApiError.notFound('Événement introuvable');
 
-    const isOwner = event.organizer.toString() === req.user.id;
-    const isAdmin = req.user.role === 'admin';
-    if (!isOwner && !isAdmin) {
-      throw ApiError.forbidden('Seul l’organisateur ou un administrateur peut modifier cet événement');
-    }
-    req.event = event; // évite de relire l'événement dans le contrôleur
-    next();
-  } catch (err) {
-    next(err);
+  const isOwner = String(event.organizer) === String(req.user.id);
+  const isAdmin = req.user.role === 'admin';
+  if (!isOwner && !isAdmin) {
+    throw ApiError.forbidden("Vous n'êtes pas l'organisateur de cet événement");
   }
-}
-
-module.exports = isOwnerOrAdmin;
+  req.event = event;
+  next();
+});

@@ -1,25 +1,28 @@
-// Champ de formulaire réutilisable : libellé + saisie + message d'aide ou d'erreur de l'API.
-export default function FormField({ id, label, error, hint, as = 'input', children, ...inputProps }) {
-  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined;
-  const Input = as; // 'input', 'select' ou 'textarea'
+import { useId } from 'react';
+
+// Champ de formulaire de la maquette : libellé, saisie, aide ou erreur API.
+// as="input" | "textarea" | "select"
+export default function FormField({ label, error, help, as = 'input', children, className = '', ...props }) {
+  const id = useId();
+  const describedBy = error || help ? `${id}-msg` : undefined;
+  const Tag = as;
   return (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <Input
+    <div className={`field ${className}`}>
+      <label className="field__label" htmlFor={id}>{label}</label>
+      <Tag
         id={id}
-        name={id}
-        className={error ? 'input input-invalid' : 'input'}
-        aria-invalid={Boolean(error)}
+        className={`input${error ? ' has-error' : ''}`}
+        aria-invalid={error ? true : undefined}
         aria-describedby={describedBy}
-        {...inputProps}
+        {...props}
       >
         {children}
-      </Input>
+      </Tag>
       {error ? (
-        <span id={`${id}-error`} className="field-error">{error}</span>
-      ) : (
-        hint && <span id={`${id}-hint`} className="field-hint">{hint}</span>
-      )}
+        <span id={describedBy} className="field__error">{error}</span>
+      ) : help ? (
+        <span id={describedBy} className="field__help">{help}</span>
+      ) : null}
     </div>
   );
 }

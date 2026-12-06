@@ -1,67 +1,120 @@
-// Remplit la base avec des données de démonstration : npm run seed
-// ATTENTION : vide d'abord les collections users et events.
-const mongoose = require('mongoose');
-const { mongoUri } = require('../config/env');
-const User = require('../models/User');
-const Event = require('../models/Event');
-const Comment = require('../models/Comment');
+// npm run seed — remplit la base avec des données de démonstration.
+// ATTENTION : vide d'abord les collections users, events et comments.
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import mongoose from 'mongoose';
+import { env } from '../config/env.js';
+import { connectDB } from '../config/db.js';
+import { User } from '../models/User.js';
+import { Event } from '../models/Event.js';
+import { Comment } from '../models/Comment.js';
 
-// Date à J+jours, à l'heure indiquée (les événements restent toujours « à venir »).
-function inDays(days, hour, minute = 0) {
+// Dates relatives à aujourd'hui : le seed reste valable quel que soit le jour.
+const inDays = (days, hour = 14, minute = 0) => {
   const d = new Date();
   d.setDate(d.getDate() + days);
   d.setHours(hour, minute, 0, 0);
   return d;
-}
+};
 
-async function seed() {
-  await mongoose.connect(mongoUri);
-  console.log('Connecté à MongoDB, nettoyage…');
+export const DEMO_PASSWORD = 'Campus2026!';
+
+export async function seed() {
   await Promise.all([User.deleteMany({}), Event.deleteMany({}), Comment.deleteMany({})]);
 
-  // User.create (et pas insertMany) pour que le hook de hachage s'exécute.
-  const admin = await User.create({ name: 'Admin CampusEvents', email: 'admin@campus.tn', password: 'Admin1234', role: 'admin' });
-  const sara = await User.create({ name: 'Sara Ben Ali', email: 'sara@campus.tn', password: 'Student123', field: 'Génie logiciel' });
-  const youssef = await User.create({ name: 'Youssef Chalghaf', email: 'youssef@campus.tn', password: 'Student123', field: 'Génie logiciel' });
-
-  const events = [
-    { title: 'Atelier robotique : bras articulé', club: 'Club Robotique', category: 'sciences', date: inDays(10, 14), location: 'Salle B12', capacity: 20, organizer: youssef._id,
-      description: 'Construisez en équipe un bras robotique à trois axes piloté par une carte Arduino. Matériel fourni.', participants: [sara._id] },
-    { title: 'Tournoi de futsal inter-filières', club: 'Club Sport', category: 'sport', date: inDays(14, 16, 30), location: 'Gymnase', capacity: 2, organizer: sara._id,
-      description: 'Tournoi amical entre les filières. Équipes de 5, inscription individuelle.', participants: [youssef._id, admin._id] }, // COMPLET -> démontre le 409
-    { title: 'Soirée théâtre d’improvisation', club: 'Club Théâtre', category: 'culture', date: inDays(15, 18), location: 'Amphi A', capacity: 120, organizer: sara._id,
-      description: 'Spectacle d’improvisation ouvert à tous, suivi d’un atelier découverte.' },
-    { title: 'Pitch night : vos idées de startup', club: 'Club Entrepreneuriat', category: 'autre', date: inDays(16, 17), location: 'Espace coworking', capacity: 60, organizer: youssef._id,
-      description: 'Trois minutes pour présenter votre idée devant un jury d’enseignants et d’anciens.' },
-    { title: 'Initiation à l’Arduino', club: 'Club Robotique', category: 'sciences', date: inDays(17, 10), location: 'Labo électronique', capacity: 2, organizer: youssef._id,
-      description: 'Premiers pas avec Arduino : LED, capteurs et moteurs.', participants: [sara._id] }, // 1 place restante
-    { title: 'Ciné-débat : l’IA au cinéma', club: 'Club Culture', category: 'culture', date: inDays(19, 18, 30), location: 'Amphi B', capacity: 150, organizer: sara._id,
-      description: 'Projection d’extraits de films suivie d’un débat sur l’intelligence artificielle.' },
-    { title: 'Hackathon Green Campus', club: 'Club Informatique', category: 'sciences', date: inDays(24, 9), location: 'Hall principal', capacity: 30, organizer: sara._id,
-      description: '24 heures pour proposer une application qui réduit l’empreinte écologique du campus.' },
-    { title: 'Course solidaire du campus', club: 'Club Sport', category: 'sport', date: inDays(28, 8), location: 'Parc du campus', capacity: 200, organizer: youssef._id,
-      description: 'Course de 5 km au profit d’une association locale.' },
-    { title: 'Club lecture : rencontre d’auteur', club: 'Club Lecture', category: 'culture', date: inDays(21, 17, 30), location: 'Bibliothèque', capacity: 25, organizer: sara._id,
-      description: 'Rencontre avec une autrice tunisienne autour de son dernier roman.', status: 'cancelled' }, // annulé -> n'apparaît pas dans la liste
-    { title: 'Atelier CV et LinkedIn', club: 'Club Entrepreneuriat', category: 'autre', date: inDays(12, 13), location: 'Salle A04', capacity: 40, organizer: admin._id,
-      description: 'Relecture de CV et conseils pour un profil LinkedIn efficace.' },
-  ];
-  const created = await Event.insertMany(events);
-
-  // Quelques commentaires sur l'atelier robotique (F11)
-  const robotique = created[0];
-  await Comment.create([
-    { event: robotique._id, author: sara._id, text: 'Faut-il savoir programmer pour participer ?' },
-    { event: robotique._id, author: youssef._id, text: 'Non, on part de zéro : le code est expliqué pendant l’atelier.' },
+  // User.create (et non insertMany) pour déclencher le hachage du mot de passe
+  const [admin, sara, youssef, amira, mehdi] = await User.create([
+    { name: 'Administrateur', email: 'admin@campus.tn', password: DEMO_PASSWORD, role: 'admin' },
+    { name: 'Sara Ben Ali', email: 'sara@campus.tn', password: DEMO_PASSWORD, field: 'Génie logiciel' },
+    { name: 'Youssef Chalghaf', email: 'youssef@campus.tn', password: DEMO_PASSWORD, field: 'Génie logiciel' },
+    { name: 'Amira Khelifi', email: 'amira@campus.tn', password: DEMO_PASSWORD, field: 'Génie électrique' },
+    { name: 'Mehdi Trabelsi', email: 'mehdi@campus.tn', password: DEMO_PASSWORD, field: 'Informatique' },
   ]);
 
-  console.log(`Seed terminé : ${await User.countDocuments()} utilisateurs, ${await Event.countDocuments()} événements, ${await Comment.countDocuments()} commentaires.`);
-  console.log('Comptes : admin@campus.tn / Admin1234 · sara@campus.tn / Student123 · youssef@campus.tn / Student123');
-  await mongoose.disconnect();
+  const events = await Event.create([
+    {
+      title: 'Atelier robotique : construire un robot suiveur',
+      description: "En trois heures, construisez par équipe de deux un petit robot capable de suivre une ligne noire. Le club fournit les kits (châssis, moteurs, capteurs et carte Arduino). Aucune connaissance préalable n'est nécessaire.",
+      club: 'Club Robotique', category: 'sciences', date: inDays(6, 14), location: 'Salle B12, bâtiment Polytech',
+      capacity: 4, organizer: youssef._id, participants: [sara._id, amira._id, mehdi._id], // presque complet : 1 place
+    },
+    {
+      title: 'Tournoi de football inter-filières',
+      description: 'Équipes de 7 joueurs, matchs de 2 × 15 minutes. Inscription individuelle, les équipes sont formées sur place.',
+      club: 'Club Sport', category: 'sport', date: inDays(7, 9), location: 'Terrain du campus',
+      capacity: 28, organizer: amira._id, participants: [sara._id, youssef._id],
+    },
+    {
+      title: 'Soirée théâtre : « Le Malade imaginaire »',
+      description: 'La troupe du club joue la comédie de Molière. Entrée libre sur inscription.',
+      club: 'Club Théâtre', category: 'culture', date: inDays(10, 18, 30), location: 'Amphithéâtre A',
+      capacity: 2, organizer: sara._id, participants: [amira._id, mehdi._id], // complet
+    },
+    {
+      title: 'Pitch day : présentez votre projet de startup',
+      description: "Cinq minutes pour convaincre un jury d'enseignants et d'entrepreneurs. Les trois meilleurs projets sont accompagnés par l'incubateur.",
+      club: 'Club Entrepreneuriat', category: 'autre', date: inDays(11, 10), location: 'Salle de conférences',
+      capacity: 15, organizer: mehdi._id, participants: [],
+    },
+    {
+      title: "Initiation à l'Arduino pour débutants",
+      description: 'Premiers pas en électronique : LED, capteurs et premiers programmes.',
+      club: 'Club Robotique', category: 'sciences', date: inDays(13, 13), location: "Laboratoire d'électronique",
+      capacity: 20, organizer: youssef._id, participants: [sara._id, amira._id],
+    },
+    {
+      title: 'Ciné-club : projection et débat',
+      description: 'Projection suivie d’un débat animé par le club.',
+      club: 'Club Culture', category: 'culture', date: inDays(15, 19), location: 'Amphithéâtre B',
+      capacity: 40, organizer: sara._id, participants: [youssef._id],
+    },
+    {
+      title: 'Hackathon IA : 24 heures pour un prototype',
+      description: 'Par équipes de 3 à 4, construisez un prototype utilisant un modèle d’IA. Repas offerts.',
+      club: 'Club Informatique', category: 'sciences', date: inDays(20, 9), location: 'Bibliothèque, espace projet',
+      capacity: 32, organizer: mehdi._id, participants: [youssef._id, amira._id],
+    },
+    {
+      title: 'Course solidaire de 5 km',
+      description: 'Course ouverte à tous ; les dons sont reversés à une association locale.',
+      club: 'Club Sport', category: 'sport', date: inDays(22, 8), location: 'Départ devant le bâtiment principal',
+      capacity: 100, organizer: amira._id, participants: [],
+    },
+    {
+      title: 'Atelier CV et entretiens',
+      description: 'Relecture de CV et simulations d’entretien avec des anciens élèves.',
+      club: 'Club Entrepreneuriat', category: 'autre', date: inDays(25, 15), location: 'Salle C04',
+      capacity: 12, organizer: mehdi._id, participants: [],
+    },
+    {
+      title: 'Concert de fin de semestre',
+      description: 'Les musiciens du campus sur scène. Événement annulé faute de salle disponible.',
+      club: 'Club Musique', category: 'culture', date: inDays(28, 20), location: 'Hall principal',
+      capacity: 150, organizer: sara._id, participants: [], status: 'cancelled',
+    },
+  ]);
+
+  await Comment.create([
+    { event: events[0]._id, author: amira._id, text: "Faut-il venir avec son propre câble USB pour l'Arduino ?" },
+    { event: events[0]._id, author: youssef._id, text: 'Non, tout le matériel est fourni par le club. Juste votre ordinateur.' },
+  ]);
+
+  return { users: 5, events: events.length, admin, sara, youssef, amira, mehdi };
 }
 
-seed().catch(async (err) => {
-  console.error('Erreur pendant le seed :', err);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+// Exécution directe : node src/seed/seed.js
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1]);
+if (isMain) {
+  try {
+    await connectDB(env.mongoUri);
+    const result = await seed();
+    console.log(`Seed terminé : ${result.users} utilisateurs, ${result.events} événements, 2 commentaires.`);
+    console.log(`Comptes de démonstration (mot de passe : ${DEMO_PASSWORD}) :`);
+    console.log('  admin@campus.tn (administrateur), sara@campus.tn, youssef@campus.tn, amira@campus.tn, mehdi@campus.tn');
+  } catch (err) {
+    console.error('Échec du seed :', err.message);
+    process.exitCode = 1;
+  } finally {
+    await mongoose.disconnect();
+  }
+}

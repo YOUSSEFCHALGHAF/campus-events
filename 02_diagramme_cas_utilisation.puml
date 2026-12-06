@@ -1,0 +1,142 @@
+' =====================================================================
+' CampusEvents — 2. DIAGRAMME DE CAS D'UTILISATION
+' ---------------------------------------------------------------------
+' Étape 1 : identifier les acteurs et leur hiérarchie (généralisation).
+' Étape 2 : lister les cas d'utilisation dans la frontière du système.
+' Étape 3 : relier chaque acteur à ses cas d'utilisation.
+' Étape 4 : ajouter les relations <<include>> et <<extend>>.
+' (S) = fonctionnalité souhaitée, hors MVP.
+' =====================================================================
+
+@startuml Cas_Utilisation
+title Diagramme de cas d'utilisation — CampusEvents
+
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam packageStyle rectangle
+skinparam usecase {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+skinparam actorStyle awesome
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : les acteurs
+' Un Étudiant peut tout ce que peut un Visiteur (et plus).
+' Un Organisateur est un Étudiant qui a créé un événement.
+' Un Administrateur est un Étudiant avec role = "admin".
+' ---------------------------------------------------------------
+actor "Visiteur" as V
+actor "Étudiant\n(connecté)" as E
+actor "Organisateur\n(créateur de l'événement)" as O
+actor "Administrateur (S)" as A
+
+V <|-- E
+E <|-- O
+E <|-- A
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : les cas d'utilisation, à l'intérieur du système
+' ---------------------------------------------------------------
+rectangle "Système CampusEvents" {
+
+  ' --- Consultation (public) ---
+  usecase "Consulter la liste\ndes événements à venir" as UC_LIST
+  usecase "Rechercher par mot-clé" as UC_SEARCH
+  usecase "Filtrer par catégorie" as UC_FILTER
+  usecase "Paginer la liste (S)" as UC_PAGE
+  usecase "Consulter le détail\nd'un événement" as UC_DETAIL
+
+  ' --- Compte ---
+  usecase "Créer un compte" as UC_REGISTER
+  usecase "Se connecter" as UC_LOGIN
+  usecase "Se déconnecter" as UC_LOGOUT
+  usecase "Gérer son profil (S)" as UC_PROFILE
+
+  ' --- Inscriptions ---
+  usecase "S'inscrire à un événement" as UC_REG
+  usecase "Se désinscrire" as UC_UNREG
+  usecase "Consulter mes inscriptions" as UC_MYREG
+  usecase "Commenter un événement (S)" as UC_COMMENT
+
+  ' --- Gestion des événements ---
+  usecase "Publier un événement" as UC_PUB
+  usecase "Modifier son événement" as UC_EDIT
+  usecase "Annuler son événement" as UC_CANCEL
+  usecase "Supprimer son événement" as UC_DEL
+  usecase "Consulter mes événements\net leurs inscrits (S)" as UC_MYEVT
+
+  ' --- Administration ---
+  usecase "Modifier ou supprimer\nn'importe quel événement (S)" as UC_ADMIN
+
+  ' --- Cas internes (inclus) ---
+  usecase "S'authentifier\n(jeton JWT valide)" as UC_AUTH
+  usecase "Vérifier les places\ndisponibles" as UC_SEATS
+  usecase "Valider les données\nde l'événement" as UC_VALID
+  usecase "Vérifier que l'utilisateur\nest l'organisateur" as UC_OWNER
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : associations acteur — cas d'utilisation
+' ---------------------------------------------------------------
+V --> UC_LIST
+V --> UC_DETAIL
+V --> UC_REGISTER
+V --> UC_LOGIN
+
+E --> UC_LOGOUT
+E --> UC_REG
+E --> UC_UNREG
+E --> UC_MYREG
+E --> UC_PUB
+E --> UC_COMMENT
+E --> UC_PROFILE
+
+O --> UC_EDIT
+O --> UC_CANCEL
+O --> UC_DEL
+O --> UC_MYEVT
+
+A --> UC_ADMIN
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : <<extend>> (optionnel) et <<include>> (obligatoire)
+' ---------------------------------------------------------------
+UC_SEARCH .> UC_LIST : <<extend>>
+UC_FILTER .> UC_LIST : <<extend>>
+UC_PAGE .> UC_LIST : <<extend>>
+
+UC_REG ..> UC_AUTH : <<include>>
+UC_REG ..> UC_SEATS : <<include>>
+UC_UNREG ..> UC_AUTH : <<include>>
+UC_MYREG ..> UC_AUTH : <<include>>
+UC_COMMENT ..> UC_AUTH : <<include>>
+UC_PROFILE ..> UC_AUTH : <<include>>
+
+UC_PUB ..> UC_AUTH : <<include>>
+UC_PUB ..> UC_VALID : <<include>>
+UC_EDIT ..> UC_OWNER : <<include>>
+UC_EDIT ..> UC_VALID : <<include>>
+UC_CANCEL ..> UC_OWNER : <<include>>
+UC_DEL ..> UC_OWNER : <<include>>
+UC_OWNER ..> UC_AUTH : <<include>>
+UC_ADMIN ..> UC_AUTH : <<include>>
+
+' ---------------------------------------------------------------
+' Notes sur les règles métier
+' ---------------------------------------------------------------
+note right of UC_SEATS
+  Refus (409) si :
+  - l'événement est complet
+  - l'étudiant est déjà inscrit
+  - l'événement est passé ou annulé
+end note
+
+note right of UC_OWNER
+  Sinon : 403 Forbidden
+  (l'administrateur passe
+  toujours ce contrôle)
+end note
+
+@enduml

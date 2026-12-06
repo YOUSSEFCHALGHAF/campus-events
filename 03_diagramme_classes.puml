@@ -1,0 +1,413 @@
+' =====================================================================
+' CampusEvents — 3. DIAGRAMMES DE CLASSES
+' ---------------------------------------------------------------------
+' Ce fichier contient TROIS diagrammes :
+'   3a. Le modèle du domaine (les données : User, Event, Comment).
+'   3b. L'architecture du backend en couches (routes, middlewares,
+'       contrôleurs, services, modèles).
+'   3c. Les composants du frontend React.
+' =====================================================================
+
+@startuml Classes_Domaine
+title Diagramme de classes — modèle du domaine (MongoDB / Mongoose)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : les énumérations (valeurs autorisées)
+' ---------------------------------------------------------------
+enum Role {
+  student
+  admin
+}
+
+enum Category {
+  sport
+  culture
+  sciences
+  autre
+}
+
+enum EventStatus {
+  published
+  cancelled
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : les classes avec attributs et méthodes
+' ---------------------------------------------------------------
+class User <<collection users>> {
+  - _id : ObjectId
+  - name : String «requis»
+  - email : String «requis, unique»
+  - password : String «haché bcrypt, select: false»
+  - role : Role = student
+  - field : String [0..1]
+  - createdAt : Date
+  --
+  + comparePassword(plain : String) : Boolean
+  + toJSON() : Object «sans password»
+}
+
+class Event <<collection events>> {
+  - _id : ObjectId
+  - title : String «3 à 100 car.»
+  - description : String «requis»
+  - club : String «requis»
+  - category : Category
+  - date : Date «future»
+  - location : String «requis»
+  - capacity : Number «>= 1»
+  - organizer : ObjectId «ref User»
+  - participants : ObjectId[] «ref User»
+  - status : EventStatus = published
+  - createdAt : Date
+  - updatedAt : Date
+  --
+  + remainingSeats() : Number
+  + isFull() : Boolean
+  + isPast() : Boolean
+  + isOrganizer(userId : ObjectId) : Boolean
+}
+
+class Comment <<collection comments (S)>> {
+  - _id : ObjectId
+  - event : ObjectId «ref Event»
+  - author : ObjectId «ref User»
+  - text : String «<= 500 car.»
+  - createdAt : Date
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : les associations et leurs multiplicités
+' ---------------------------------------------------------------
+User "1" -- "0..*" Event : organise >
+User "0..*" -- "0..*" Event : participe à >
+Event "1" *-- "0..*" Comment : contient >
+User "1" -- "0..*" Comment : écrit >
+
+User ..> Role
+Event ..> Category
+Event ..> EventStatus
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : contraintes (règles métier)
+' ---------------------------------------------------------------
+note right of Event
+  <b>Contraintes</b>
+  - participants.length <= capacity
+  - un utilisateur au plus une fois dans participants
+  - capacity >= nombre d'inscrits lors d'une modification
+  - remainingSeats() = capacity - participants.length
+end note
+
+note left of User
+  password n'est jamais
+  renvoyé par l'API
+end note
+
+@enduml
+
+
+@startuml Classes_Backend
+title Diagramme de classes — architecture du backend Express (couches)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : couche Routes (aiguillage des URL)
+' ---------------------------------------------------------------
+package "routes" {
+  class AuthRoutes <<Router>> {
+    POST /register
+    POST /login
+    GET /me
+  }
+  class EventRoutes <<Router>> {
+    GET /
+    GET /:id
+    POST /
+    PUT /:id
+    DELETE /:id
+    POST /:id/registrations
+    DELETE /:id/registrations
+  }
+  class MeRoutes <<Router>> {
+    GET /registrations
+    GET /events (S)
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : couche Middlewares (contrôles transverses)
+' ---------------------------------------------------------------
+package "middlewares" {
+  class AuthMiddleware <<middleware>> {
+    + auth(req, res, next) : void
+  }
+  class OwnershipMiddleware <<middleware>> {
+    + isOwnerOrAdmin(req, res, next) : void
+  }
+  class ValidateMiddleware <<middleware>> {
+    + validate(schema) : Function
+  }
+  class ErrorHandler <<middleware>> {
+    + errorHandler(err, req, res, next) : void
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : couche Contrôleurs (HTTP -> service -> réponse)
+' ---------------------------------------------------------------
+package "controllers" {
+  class AuthController {
+    + register(req, res, next)
+    + login(req, res, next)
+    + me(req, res, next)
+  }
+  class EventController {
+    + list(req, res, next)
+    + getById(req, res, next)
+    + create(req, res, next)
+    + update(req, res, next)
+    + remove(req, res, next)
+  }
+  class RegistrationController {
+    + register(req, res, next)
+    + unregister(req, res, next)
+  }
+  class MeController {
+    + myRegistrations(req, res, next)
+    + myEvents(req, res, next)
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : couche Services (logique métier)
+' ---------------------------------------------------------------
+package "services" {
+  class AuthService {
+    + register(data) : Promise<User>
+    + login(email, password) : Promise<Object>
+    - signToken(user) : String
+  }
+  class EventService {
+    + list(q, category, page, limit) : Promise<Object>
+    + getById(id) : Promise<Event>
+    + create(data, organizerId) : Promise<Event>
+    + update(id, data) : Promise<Event>
+    + remove(id) : Promise<void>
+  }
+  class RegistrationService {
+    + register(eventId, userId) : Promise<Event>
+    + unregister(eventId, userId) : Promise<void>
+    + listForUser(userId) : Promise<Event[]>
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 5 : couche Modèles + utilitaires
+' ---------------------------------------------------------------
+package "models" {
+  class UserModel <<Mongoose Model>>
+  class EventModel <<Mongoose Model>>
+  class CommentModel <<Mongoose Model>>
+}
+
+package "utils" {
+  class Error
+  class ApiError {
+    + statusCode : Number
+    + message : String
+    + errors : Array
+    + {static} notFound(msg) : ApiError
+    + {static} forbidden(msg) : ApiError
+    + {static} conflict(msg) : ApiError
+  }
+}
+ApiError --|> Error
+
+' ---------------------------------------------------------------
+' ÉTAPE 6 : dépendances entre couches (toujours vers le bas)
+' ---------------------------------------------------------------
+AuthRoutes ..> ValidateMiddleware
+AuthRoutes ..> AuthController
+EventRoutes ..> AuthMiddleware
+EventRoutes ..> OwnershipMiddleware
+EventRoutes ..> ValidateMiddleware
+EventRoutes ..> EventController
+EventRoutes ..> RegistrationController
+MeRoutes ..> AuthMiddleware
+MeRoutes ..> MeController
+
+AuthController ..> AuthService
+EventController ..> EventService
+RegistrationController ..> RegistrationService
+MeController ..> RegistrationService
+MeController ..> EventService
+
+AuthService ..> UserModel
+EventService ..> EventModel
+RegistrationService ..> EventModel
+OwnershipMiddleware ..> EventModel
+
+AuthService ..> ApiError : lève
+EventService ..> ApiError : lève
+RegistrationService ..> ApiError : lève
+ErrorHandler ..> ApiError : traduit en réponse HTTP
+
+note bottom of RegistrationService
+  register() : Event.findOneAndUpdate(
+    { _id, status: "published", date > now,
+      participants != userId,
+      size(participants) < capacity },
+    { $addToSet: { participants: userId } })
+  null -> ApiError 404 ou 409
+end note
+
+@enduml
+
+
+@startuml Classes_Frontend
+title Diagramme de classes — composants du frontend React
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #555555
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : racine de l'application et contexte d'authentification
+' ---------------------------------------------------------------
+class App <<component>> {
+  routes React Router
+}
+
+class AuthProvider <<context>> {
+  - user : User [0..1]
+  - token : String [0..1]
+  - loading : Boolean
+  + login(email, password)
+  + register(data)
+  + logout()
+}
+
+class ApiClient <<module>> {
+  fichier = "api/client.js"
+  - baseURL : String
+  + get(url, params)
+  + post(url, body)
+  + put(url, body)
+  + delete(url)
+  - addAuthorizationHeader()
+  - handle401()
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : les pages (une par route)
+' ---------------------------------------------------------------
+package "pages" {
+  class EventsList <<page>> {
+    route = "/"
+  }
+  class EventDetail <<page>> {
+    route = "/events/:id"
+  }
+  class Login <<page>> {
+    route = "/login"
+  }
+  class Register <<page>> {
+    route = "/register"
+  }
+  class EventEdit <<page>> {
+    route = "/events/new" ou "/events/:id/edit"
+  }
+  class MyRegistrations <<page>> {
+    route = "/me/registrations"
+  }
+  class MyEvents <<page>> {
+    route = "/me/events" (S)
+  }
+  class NotFound <<page>> {
+    route = "*"
+  }
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : les composants réutilisables
+' ---------------------------------------------------------------
+package "components" {
+  class Navbar
+  class ProtectedRoute {
+    redirige vers /login
+  }
+  class EventCard {
+    props : event
+  }
+  class EventForm {
+    props : initialValues, onSubmit, errors
+  }
+  class SearchBar
+  class CategoryFilter
+  class Pagination
+  class Loader
+  class ErrorMessage
+  class EmptyState
+}
+
+' ---------------------------------------------------------------
+' ÉTAPE 4 : relations de composition et d'utilisation
+' ---------------------------------------------------------------
+App *-- AuthProvider
+App *-- Navbar
+App *-- ProtectedRoute
+App o-- EventsList
+App o-- EventDetail
+App o-- Login
+App o-- Register
+App o-- NotFound
+ProtectedRoute o-- EventEdit
+ProtectedRoute o-- MyRegistrations
+ProtectedRoute o-- MyEvents
+
+EventsList *-- SearchBar
+EventsList *-- CategoryFilter
+EventsList *-- Pagination
+EventsList *-- "0..*" EventCard
+MyRegistrations *-- "0..*" EventCard
+MyEvents *-- "0..*" EventCard
+EventEdit *-- EventForm
+
+EventsList ..> Loader
+EventsList ..> ErrorMessage
+EventsList ..> EmptyState
+
+ProtectedRoute ..> AuthProvider : useAuth()
+Login ..> AuthProvider : login()
+Register ..> AuthProvider : register()
+Navbar ..> AuthProvider : user, logout()
+AuthProvider ..> ApiClient
+EventsList ..> ApiClient
+EventDetail ..> ApiClient
+EventEdit ..> ApiClient
+MyRegistrations ..> ApiClient
+MyEvents ..> ApiClient
+
+@enduml

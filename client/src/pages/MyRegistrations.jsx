@@ -1,83 +1,72 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getMyRegistrations } from '../api/me';
-import { unregisterFromEvent } from '../api/events';
-import CategoryBadge from '../components/CategoryBadge';
-import Loader from '../components/Loader';
-import ErrorMessage from '../components/ErrorMessage';
-import EmptyState from '../components/EmptyState';
-import { formatDate, isUpcoming } from '../utils/format';
+import { eventsApi, meApi } from '../api/endpoints.js';
+import { useAsync } from '../hooks/useAsync.js';
+import { Alert, CategoryBadge, DateBox, EmptyState, ErrorState, Loader, SeatStatus } from '../components/ui.jsx';
+import { dateParts, formatDateTime } from '../utils/format.js';
 
-// F8 : page « Mes inscriptions »
+// Écran 06 — Mes inscriptions (F8)
 export default function MyRegistrations() {
-  const [events, setEvents] = useState(null);
-  const [error, setError] = useState('');
-  const [actionError, setActionError] = useState('');
-  const [reload, setReload] = useState(0);
+  const { data, error, loading, reload, setData } = useAsync(() => meApi.registrations(), []);
+  const [feedback, setFeedback] = useState(null);
 
-  useEffect(() => {
-    getMyRegistrations().then((list) => { setEvents(list); setError(''); }).catch((err) => setError(err.message));
-  }, [reload]);
-
-  const handleUnregister = async (id) => {
-    setActionError('');
+  async function unregister(event) {
+    if (!window.confirm(`Vous désinscrire de « ${event.title} » ?`)) return;
     try {
-      await unregisterFromEvent(id);
-      setEvents(events.filter((e) => e.id !== id)); // la ligne disparaît
+      await eventsApi.unregister(event._id);
+      setData((list) => list.filter((e) => e._id !== event._id));
+      setFeedback({ tone: 'success', text: `Désinscription confirmée : « ${event.title} ».` });
     } catch (err) {
-      setActionError(err.message);
+      setFeedback({ tone: 'danger', text: err.message });
     }
-  };
+  }
 
-  if (error) return <ErrorMessage message={error} onRetry={() => setReload((n) => n + 1)} />;
-  if (!events) return <Loader />;
+  const upcoming = (data || []).filter((e) => !e.isPast);
+  const past = (data || []).filter((e) => e.isPast);
 
   return (
-    <>
-      <div className="page-head page-head-row">
-        <div>
-          <h1>Mes inscriptions</h1>
-          <p className="muted">{events.length} inscription{events.length > 1 ? 's' : ''}, de la plus proche à la plus lointaine</p>
-        </div>
-        <Link to="/" className="btn btn-secondary">Parcourir les événements</Link>
+    <div className="container page">
+      <div className="stack" style={{ '--gap': '8px' }}>
+        <h1 className="h1">Mes inscriptions</h1>
+        {data && <p className="lead">Vous êtes inscrit à {upcoming.length} événement{upcoming.length > 1 ? 's' : ''} à venir.</p>}
       </div>
-      {actionError && <div className="alert alert-error" role="alert">{actionError}</div>}
-      {events.length === 0 ? (
-        <EmptyState title="Vous n’êtes inscrit à aucun événement" text="Parcourez la liste et réservez votre place.">
-          <Link to="/" className="btn btn-primary">Voir les événements</Link>
+      {feedback && <Alert tone={feedback.tone}>{feedback.text}</Alert>}
+      {loading && !data && <Loader />}
+      {error && <ErrorState error={error} onRetry={reload} />}
+      {data && upcoming.length === 0 && (
+        <EmptyState message="Vous n'êtes inscrit à aucun événement pour le moment.">
+          <Link to="/" className="btn btn-primary">Parcourir les événements</Link>
         </EmptyState>
-      ) : (
-        <ul className="row-list">
-          {events.map((e) => {
-            const d = new Date(e.date);
-            const open = isUpcoming(e);
-            return (
-              <li key={e.id} className="card row">
-                <div className="date-box" aria-hidden="true">
-                  <span className="date-day">{d.getDate()}</span>
-                  <span className="date-month">{d.toLocaleDateString('fr-FR', { month: 'short' })}</span>
-                </div>
-                <div className="row-main">
-                  <div className="event-card-top start">
-                    <CategoryBadge category={e.category} />
-                    <span className="small muted">{e.club}</span>
-                  </div>
-                  <Link to={`/events/${e.id}`} className="row-title">{e.title}</Link>
-                  <span className="small muted">{formatDate(e.date)} · {e.location}</span>
-                </div>
-                <div className="row-actions">
-                  {e.status === 'cancelled' ? <span className="badge badge-cancelled">Annulé</span>
-                    : open ? <span className="badge badge-ok">Inscrit</span>
-                    : <span className="badge badge-past">Passé</span>}
-                  {open && (
-                    <button type="button" className="btn btn-danger" onClick={() => handleUnregister(e.id)}>Se désinscrire</button>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
       )}
-    </>
+      <div className="stack">
+        {upcoming.map((e) => <RegistrationRow key={e._id} event={e} onUnregister={unregister} />)}
+      </div>
+      {past.length > 0 && (
+        <>
+          <h2 className="h3" style={{ marginTop: 16 }}>Événements passés</h2>
+          <div className="stack">
+            {past.map((e) => <RegistrationRow key={e._id} event={e} />)}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function RegistrationRow({ event, onUnregister }) {
+  const { day, month } = dateParts(event.date);
+  return (
+    <div className="box list-row">
+      <DateBox day={day} month={month} large />
+      <div className="list-row__info">
+        <div className="row" style={{ '--gap': '8px' }}><CategoryBadge category={event.category} /><SeatStatus event={event} /></div>
+        <h3 className="h3">{event.title}</h3>
+        <span className="muted">{event.club} · {formatDateTime(event.date)} · {event.location}</span>
+      </div>
+      <div className="row" style={{ '--gap': '8px' }}>
+        <Link to={`/events/${event._id}`} className="btn btn-ghost">Voir le détail</Link>
+        {onUnregister && <button type="button" className="btn btn-secondary" onClick={() => onUnregister(event)}>Se désinscrire</button>}
+      </div>
+    </div>
   );
 }

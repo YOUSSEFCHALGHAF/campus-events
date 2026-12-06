@@ -1,0 +1,124 @@
+' =====================================================================
+' CampusEvents — 5. DIAGRAMME DE GANTT
+' ---------------------------------------------------------------------
+' Étape 1 : fixer la date de début du projet (lundi 23/11/2026).
+' Étape 2 : découper en 3 sprints d'une semaine (séparateurs).
+' Étape 3 : déclarer chaque tâche (durée + date de début ou dépendance).
+' Étape 4 : placer les jalons (points d'étape, rendu, soutenance).
+' Étape 5 : colorer par membre du binôme.
+'   Bleu  = Membre A (auth, publication, modification, admin)
+'   Vert  = Membre B (liste, recherche, détail, inscriptions)
+'   Gris  = tâche commune aux deux membres
+' =====================================================================
+
+@startgantt Gantt_CampusEvents
+title Diagramme de Gantt — CampusEvents (23/11 au 14/12/2026)
+
+printscale daily
+Project starts 2026-11-23
+
+' ---------------------------------------------------------------
+' SPRINT 1 : conception et backend de base
+' ---------------------------------------------------------------
+-- Sprint 1 : conception et backend de base (23/11 - 29/11) --
+
+[Création du dépôt GitHub et structure] as [T01] lasts 1 day
+[T01] starts 2026-11-23
+[T01] is colored in LightGray
+
+[Maquettes papier des pages] as [T02] lasts 1 day
+[T02] starts 2026-11-23
+[T02] is colored in LightGray
+
+[Modèles Mongoose User et Event] as [T03] lasts 1 day
+[T03] starts at [T01]'s end
+[T03] is colored in LightGray
+
+[F1 API : register, login, middleware JWT (A)] as [T04] lasts 2 days
+[T04] starts at [T03]'s end
+[T04] is colored in LightBlue
+
+[F3 F4 F5 API : liste, filtre, détail (B)] as [T05] lasts 2 days
+[T05] starts at [T03]'s end
+[T05] is colored in LightGreen
+
+[F6 F7 API : création, modification, suppression (A)] as [T06] lasts 2 days
+[T06] starts at [T04]'s end
+[T06] is colored in LightBlue
+
+[Script de seed et collection Postman (B)] as [T07] lasts 2 days
+[T07] starts at [T05]'s end
+[T07] is colored in LightGreen
+
+[Point étape 1 : auth et CRUD dans Postman] happens 2026-11-30
+
+' ---------------------------------------------------------------
+' SPRINT 2 : règles métier et frontend
+' ---------------------------------------------------------------
+-- Sprint 2 : règles métier et frontend (30/11 - 06/12) --
+
+[F8 API : inscription et règle des places (B)] as [T08] lasts 2 days
+[T08] starts 2026-11-30
+[T08] is colored in LightGreen
+
+[Contrôle des droits 403 et rôle admin F13 (A)] as [T09] lasts 1 day
+[T09] starts 2026-11-30
+[T09] is colored in LightBlue
+
+[Squelette React : routage, AuthContext, client HTTP (A)] as [T10] lasts 2 days
+[T10] starts at [T09]'s end
+[T10] is colored in LightBlue
+
+[Pages connexion et inscription F1 F2 (A)] as [T11] lasts 2 days
+[T11] starts at [T10]'s end
+[T11] is colored in LightBlue
+
+[Pages liste, recherche et détail F3 F4 F5 (B)] as [T12] lasts 3 days
+[T12] starts at [T08]'s end
+[T12] is colored in LightGreen
+
+[Point étape 2 : inscription API, liste et détail React] happens 2026-12-07
+
+' ---------------------------------------------------------------
+' SPRINT 3 : intégration, finitions, documentation
+' ---------------------------------------------------------------
+-- Sprint 3 : intégration, finitions, documentation (07/12 - 13/12) --
+
+[EventForm : publication et modification F6 F7 (A)] as [T13] lasts 2 days
+[T13] starts 2026-12-07
+[T13] is colored in LightBlue
+
+[Bouton inscription et page Mes inscriptions F8 (B)] as [T14] lasts 2 days
+[T14] starts 2026-12-07
+[T14] is colored in LightGreen
+
+[Souhaitées F9 F10 F11 (B)] as [T15] lasts 2 days
+[T15] starts at [T14]'s end
+[T15] is colored in LightGreen
+
+[Souhaitée F12 profil (A)] as [T16] lasts 2 days
+[T16] starts at [T13]'s end
+[T16] is colored in LightBlue
+
+[Gestion des erreurs et états à l écran] as [T17] lasts 1 day
+[T17] starts at [T15]'s end
+[T17] is colored in LightGray
+
+[README, schéma, captures d écran] as [T18] lasts 2 days
+[T18] starts 2026-12-11
+[T18] is colored in LightGray
+
+[Recette complète et répétition de la démo] as [T19] lasts 1 day
+[T19] starts 2026-12-13
+[T19] is colored in LightGray
+
+[Rendu : tag v1.0 avant 23 h 59] happens 2026-12-13
+
+' ---------------------------------------------------------------
+' SOUTENANCE
+' ---------------------------------------------------------------
+-- Soutenance --
+
+[Soutenance : démo 10 min et questions (date à confirmer)] happens 2026-12-14
+
+@endgantt

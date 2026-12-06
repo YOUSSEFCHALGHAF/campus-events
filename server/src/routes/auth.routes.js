@@ -1,11 +1,14 @@
-const router = require('express').Router();
-const validate = require('../middlewares/validate');
-const auth = require('../middlewares/auth');
-const ctrl = require('../controllers/auth.controller');
-const { registerSchema, loginSchema } = require('../validators/auth.validator');
+import { Router } from 'express';
+import * as ctrl from '../controllers/auth.controller.js';
+import { auth } from '../middlewares/auth.js';
+import { validate } from '../middlewares/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import { registerSchema, loginSchema } from '../validators/schemas.js';
 
-router.post('/register', validate(registerSchema), ctrl.register); // 201, 409, 422
-router.post('/login', validate(loginSchema), ctrl.login);          // 200, 401, 422
-router.get('/me', auth, ctrl.me);                                  // 200, 401
+const router = Router();
 
-module.exports = router;
+router.post('/register', validate({ body: registerSchema }), asyncHandler(ctrl.register));
+router.post('/login', validate({ body: loginSchema }), asyncHandler(ctrl.login));
+router.get('/me', auth, asyncHandler(ctrl.me));
+
+export default router;

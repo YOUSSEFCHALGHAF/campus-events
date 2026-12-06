@@ -1,35 +1,26 @@
 import { Link } from 'react-router-dom';
-import CategoryBadge from './CategoryBadge';
-import { formatDate, seatsInfo } from '../utils/format';
+import Icon from './Icon.jsx';
+import { CategoryBadge, DateBox, SeatStatus } from './ui.jsx';
+import { dateParts, formatDateTime } from '../utils/format.js';
 
-// Carte d'un événement dans la liste (F3)
+// EventCard : résumé d'un événement dans la liste (F3). Clic → détail.
 export default function EventCard({ event }) {
-  const seats = seatsInfo(event);
-  const percent = Math.min(100, Math.round(((event.capacity - seats.left) / event.capacity) * 100));
-
+  const { day, month } = dateParts(event.date);
   return (
-    <article className="card event-card">
-      <div className="event-card-top">
-        <CategoryBadge category={event.category} />
-        <span className="small muted">{event.club}</span>
+    <Link to={`/events/${event._id}`} className={`event-card${event.status === 'cancelled' ? ' is-cancelled' : ''}`}>
+      <div className="event-card__cover">
+        <DateBox day={day} month={month} />
       </div>
-      <h2 className="event-card-title">
-        <Link to={`/events/${event.id}`}>{event.title}</Link>
-      </h2>
-      <ul className="meta">
-        <li>{formatDate(event.date)}</li>
-        <li>{event.location}</li>
-      </ul>
-      <div className="seats">
-        <div className="seats-row">
-          <span className={`seats-label seats-${seats.level}`}>{seats.label}</span>
-          <span className="small muted">{event.capacity - seats.left} / {event.capacity} inscrits</span>
+      <div className="event-card__body">
+        <div className="row" style={{ '--gap': '8px' }}>
+          <CategoryBadge category={event.category} />
+          <SeatStatus event={event} />
         </div>
-        <div className="progress" aria-hidden="true">
-          <div className={`progress-bar progress-${seats.level}`} style={{ width: `${percent}%` }} />
-        </div>
+        <h3 className="event-card__title">{event.title}</h3>
+        <span className="caption">{event.club}</span>
+        <span className="meta"><Icon name="calendar" size={16} />{formatDateTime(event.date)}</span>
+        <span className="meta"><Icon name="pin" size={16} />{event.location}</span>
       </div>
-      <Link to={`/events/${event.id}`} className="btn btn-secondary btn-block">Voir le détail</Link>
-    </article>
+    </Link>
   );
 }

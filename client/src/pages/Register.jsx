@@ -1,61 +1,61 @@
 import { useState } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router-dom';
-import { useAuth } from '../hooks/useAuth';
-import FormField from '../components/FormField';
-import { FIELDS_OF_STUDY, fieldErrors } from '../utils/format';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext.jsx';
+import FormField from '../components/FormField.jsx';
+import { Alert } from '../components/ui.jsx';
 
+// Écran 04 — Créer un compte (F1). L'API renvoie directement un jeton : l'utilisateur est connecté.
 export default function Register() {
-  const { register, isAuthenticated } = useAuth();
+  const { user, register } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const from = location.state?.from?.pathname || '/';
   const [form, setForm] = useState({ name: '', email: '', password: '', field: '' });
-  const [errors, setErrors] = useState({});
-  const [message, setMessage] = useState('');
+  const [error, setError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [submitting, setSubmitting] = useState(false);
 
-  if (isAuthenticated) return <Navigate to="/" replace />;
+  if (user && !submitting) return <Navigate to={from} replace />;
 
-  const handleChange = (e) => setForm({ ...form, [e.target.name]: e.target.value });
-
-  const handleSubmit = async (e) => {
+  async function handleSubmit(e) {
     e.preventDefault();
-    setSubmitting(true);
-    setErrors({});
-    setMessage('');
-    const data = { ...form };
-    if (!data.field) delete data.field; // la filière est optionnelle
+    setSubmitting(true); setError(null); setFieldErrors({});
+    const payload = { name: form.name, email: form.email, password: form.password };
+    if (form.field.trim()) payload.field = form.field.trim();
     try {
-      await register(data);
-      navigate('/', { replace: true });
+      await register(payload);
+      navigate(from, { replace: true });
     } catch (err) {
-      if (err.status === 409) setErrors({ email: err.message }); // email déjà utilisé
-      else if (err.status === 422) setErrors(fieldErrors(err.errors));
-      else setMessage(err.message);
-    } finally {
+      if (err.status === 409) setFieldErrors({ email: err.message }); // email déjà utilisé
+      else if (err.status === 422) setFieldErrors(err.fieldErrors());
+      else setError(err.message);
       setSubmitting(false);
     }
-  };
+  }
+
+  const set = (field) => (e) => setForm((f) => ({ ...f, [field]: e.target.value }));
 
   return (
-    <div className="auth-page">
-      <h1>Créer un compte</h1>
-      <p className="muted">Inscrivez-vous en une minute pour rejoindre les événements.</p>
-      <form className="card form" onSubmit={handleSubmit} noValidate>
-        {message && <div className="alert alert-error" role="alert">{message}</div>}
-        <FormField id="name" label="Nom complet" value={form.name} onChange={handleChange}
-          error={errors.name} autoComplete="name" placeholder="Ex. Sara Ben Ali" />
-        <FormField id="email" label="Adresse email" type="email" value={form.email} onChange={handleChange}
-          error={errors.email} autoComplete="email" placeholder="prenom.nom@campus.tn" />
-        <FormField id="password" label="Mot de passe" type="password" value={form.password} onChange={handleChange}
-          error={errors.password} hint="8 caractères minimum" autoComplete="new-password" />
-        <FormField id="field" label="Filière (optionnel)" as="select" value={form.field} onChange={handleChange} error={errors.field}>
-          <option value="">Choisir une filière</option>
-          {FIELDS_OF_STUDY.map((f) => <option key={f} value={f}>{f}</option>)}
-        </FormField>
+    <div className="auth-wrap">
+      <form className="box box-raised auth-card" onSubmit={handleSubmit} noValidate>
+        <span className="logo__mark">CE</span>
+        <h1 className="h2">Créer un compte</h1>
+        <p className="muted" style={{ margin: 0 }}>Rejoignez la plateforme des événements du campus.</p>
+        {error && <Alert>{error}</Alert>}
+        <FormField label="Nom complet" autoComplete="name" value={form.name} onChange={set('name')} error={fieldErrors.name} required />
+        <FormField label="Adresse email" type="email" autoComplete="email" value={form.email} onChange={set('email')}
+          error={fieldErrors.email} placeholder="prenom@campus.tn" required />
+        <FormField label="Mot de passe" type="password" autoComplete="new-password" value={form.password}
+          onChange={set('password')} error={fieldErrors.password} help="8 caractères minimum." minLength={8} required />
+        <FormField label="Filière (optionnel)" value={form.field} onChange={set('field')} error={fieldErrors.field}
+          placeholder="Master Génie Logiciel" />
         <button type="submit" className="btn btn-primary btn-block" disabled={submitting}>
           {submitting ? 'Création…' : 'Créer mon compte'}
         </button>
+        <p className="muted" style={{ margin: 0, textAlign: 'center' }}>
+          Déjà inscrit ? <Link to="/login" state={location.state} className="strong">Se connecter</Link>
+        </p>
       </form>
-      <p className="muted">Déjà inscrit ? <Link to="/login">Se connecter</Link></p>
     </div>
   );
 }

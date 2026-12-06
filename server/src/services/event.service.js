@@ -1,67 +1,70 @@
-const Event = require('../models/Event');
-const Comment = require('../models/Comment');
-const ApiError = require('../utils/ApiError');
+import { Event } from '../models/Event.js';
+import { Comment } from '../models/Comment.js';
+import { ApiError } from '../utils/ApiError.js';
 
-// Échappe les caractères spéciaux pour utiliser le mot-clé dans une RegExp sans risque.
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-// F3 + F4 (+ F10) : événements à venir, publiés, filtrés et paginés CÔTÉ API.
-async function list({ q, category, page, limit }) {
-  const filter = { date: { $gte: new Date() }, status: 'published' };
-  if (q) filter.title = { $regex: escapeRegex(q), $options: 'i' }; // recherche insensible à la casse
+// F3 + F4 + F10 — événements à venir, publiés, triés par date,
+// filtrés côté API (mot-clé dans le titre, catégorie) et paginés.
+export async function list({ q, category, page, limit }) {
+  const filter = { status: 'published', date: { $gt: new Date() } };
+  if (q) filter.title = { $regex: escapeRegex(q), $options: 'i' };
   if (category) filter.category = category;
 
-  const [total, items] = await Promise.all([
+  const [items, total] = await Promise.all([
+    Event.find(filter).sort({ date: 1 }).skip((page - 1) * limit).limit(limit).populate('organizer', 'name'),
     Event.countDocuments(filter),
-    Event.find(filter)
-      .sort({ date: 1 })               // du plus proche au plus lointain
-      .skip((page - 1) * limit)
-      .limit(limit)
-      .populate('organizer', 'name'),
   ]);
-
-  return { items, page, limit, total, totalPages: Math.max(1, Math.ceil(total / limit)) };
+  return { items, page, limit, total, totalPages: Math.max(Math.ceil(total / limit), 1) };
 }
 
-// F5 : détail
-async function getById(id) {
+// F5 — détail
+export async function getById(id) {
   const event = await Event.findById(id).populate('organizer', 'name');
   if (!event) throw ApiError.notFound('Événement introuvable');
   return event;
 }
 
-// F6 : publication. L'organisateur est TOUJOURS l'utilisateur du jeton.
-async function create(data, organizerId) {
-  const event = await Event.create({ ...data, organizer: organizerId });
+// F6 — publication : l'organisateur est l'utilisateur du jeton, jamais le client
+export async function create(data, organizerId) {
+  const event = await Event.create({ ...data, organizer: organizerId, participants: [] });
   return event.populate('organizer', 'name');
 }
 
-// F7 : modification. `event` a déjà été chargé et contrôlé par isOwnerOrAdmin.
-async function update(event, data) {
-  if (data.capacity !== undefined && data.capacity < event.participants.length) {
-    throw ApiError.conflict(
-      `La capacité ne peut pas être inférieure au nombre d’inscrits actuel (${event.participants.length})`
-    );
+// F7 — modification. RG8 : la capacité ne descend pas sous le nombre d'inscrits.
+// La condition est dans la requête elle-même pour rester correcte même
+// si une inscription arrive en même temps.
+export async function update(event, data) {
+  const filter = { _id: event._id };
+  if (data.capacity !== undefined) {
+    filter.$expr = { $lte: [{ $size: '$participants' }, data.capacity] };
   }
-  event.set(data);
-  await event.save();
-  return event.populate('organizer', 'name');
+  const updated = await Event.findOneAndUpdate(filter, { $set: data }, { new: true, runValidators: true })
+    .populate('organizer', 'name');
+  if (!updated) {
+    throw ApiError.conflict("La capacité ne peut pas être inférieure au nombre d'inscrits");
+  }
+  return updated;
 }
 
-// F7 : suppression
-async function remove(event) {
-  await Comment.deleteMany({ event: event._id }); // supprime aussi ses commentaires
-  await event.deleteOne();
+// F7 — suppression (et ses commentaires)
+export async function remove(event) {
+  await Promise.all([Event.deleteOne({ _id: event._id }), Comment.deleteMany({ event: event._id })]);
 }
 
-// F16 (bonus) : CSV « Nom;Email;Filière » des inscrits.
-// Le point-virgule est le séparateur attendu par Excel en français.
-async function participantsCsv(event) {
+// F9 — mes événements publiés, avec la liste des inscrits (nom, email)
+export async function listByOrganizer(userId) {
+  return Event.find({ organizer: userId })
+    .sort({ date: 1 })
+    .populate('organizer', 'name')
+    .populate('participants', 'name email field');
+}
+
+// F16 (bonus) — export CSV des inscrits
+export async function participantsCsv(event) {
   await event.populate('participants', 'name email field');
-  const cell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const lines = [['Nom', 'Email', 'Filière'].map(cell).join(';')];
-  for (const p of event.participants) lines.push([p.name, p.email, p.field].map(cell).join(';'));
-  return lines.join('\r\n');
+  const esc = (v = '') => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [['Nom', 'Email', 'Filière'].map(esc).join(';')];
+  for (const p of event.participants) lines.push([p.name, p.email, p.field].map(esc).join(';'));
+  return '﻿' + lines.join('\r\n'); // BOM : accents corrects dans Excel
 }
-
-module.exports = { list, getById, create, update, remove, participantsCsv };

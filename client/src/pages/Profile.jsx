@@ -1,88 +1,67 @@
 import { useState } from 'react';
-import { updateProfile, changePassword } from '../api/me';
-import { useAuth } from '../hooks/useAuth';
-import FormField from '../components/FormField';
-import { FIELDS_OF_STUDY, fieldErrors } from '../utils/format';
+import { meApi } from '../api/endpoints.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import FormField from '../components/FormField.jsx';
+import { Alert } from '../components/ui.jsx';
 
-// F12 (souhaitée) : consulter et modifier son profil, changer de mot de passe
+// Profil utilisateur (F12) : nom, filière, mot de passe
 export default function Profile() {
-  const { user, updateUser } = useAuth();
-
+  const { user, setUser } = useAuth();
   const [profile, setProfile] = useState({ name: user.name, field: user.field || '' });
+  const [pwd, setPwd] = useState({ currentPassword: '', newPassword: '' });
+  const [profileMsg, setProfileMsg] = useState(null);
+  const [pwdMsg, setPwdMsg] = useState(null);
   const [profileErrors, setProfileErrors] = useState({});
-  const [profileMsg, setProfileMsg] = useState('');
-
-  const [pwd, setPwd] = useState({ currentPassword: '', newPassword: '', confirm: '' });
   const [pwdErrors, setPwdErrors] = useState({});
-  const [pwdMsg, setPwdMsg] = useState('');
 
-  const saveProfile = async (e) => {
+  async function saveProfile(e) {
     e.preventDefault();
-    setProfileErrors({});
-    setProfileMsg('');
+    setProfileMsg(null); setProfileErrors({});
     try {
-      const { user: updated } = await updateProfile(profile);
-      updateUser(updated); // le nom change aussi dans la barre de navigation
-      setProfileMsg('Profil enregistré.');
+      const { user: updated } = await meApi.updateProfile({ name: profile.name, field: profile.field });
+      setUser(updated);
+      setProfileMsg({ tone: 'success', text: 'Profil mis à jour.' });
     } catch (err) {
-      setProfileErrors(fieldErrors(err.errors));
-      if (err.status !== 422) setProfileMsg(err.message);
+      setProfileErrors(err.fieldErrors?.() || {});
+      setProfileMsg({ tone: 'danger', text: err.message });
     }
-  };
+  }
 
-  const savePassword = async (e) => {
+  async function savePassword(e) {
     e.preventDefault();
-    setPwdErrors({});
-    setPwdMsg('');
-    if (pwd.newPassword !== pwd.confirm) {
-      setPwdErrors({ confirm: 'Les deux mots de passe ne sont pas identiques' });
-      return;
-    }
+    setPwdMsg(null); setPwdErrors({});
     try {
-      await changePassword({ currentPassword: pwd.currentPassword, newPassword: pwd.newPassword });
-      setPwd({ currentPassword: '', newPassword: '', confirm: '' });
-      setPwdMsg('Mot de passe modifié.');
+      await meApi.changePassword(pwd.currentPassword, pwd.newPassword);
+      setPwd({ currentPassword: '', newPassword: '' });
+      setPwdMsg({ tone: 'success', text: 'Mot de passe modifié.' });
     } catch (err) {
-      setPwdErrors(fieldErrors(err.errors));
-      if (err.status !== 422) setPwdMsg(err.message);
+      setPwdErrors(err.fieldErrors?.() || {});
+      if (err.status !== 422) setPwdMsg({ tone: 'danger', text: err.message });
     }
-  };
+  }
 
   return (
-    <>
-      <div className="page-head">
-        <h1>Mon profil</h1>
-        <p className="muted">{user.email} · {user.role === 'admin' ? 'Administrateur' : 'Étudiant'}</p>
+    <div className="container page" style={{ maxWidth: 808 }}>
+      <div className="stack" style={{ '--gap': '8px' }}>
+        <h1 className="h1">Mon profil</h1>
+        <p className="lead">{user.email}{user.role === 'admin' ? ' · administrateur' : ''}</p>
       </div>
-      <div className="two-cols">
-        <form className="card form" onSubmit={saveProfile} noValidate>
-          <h2>Informations</h2>
-          <FormField id="name" label="Nom complet" value={profile.name} error={profileErrors.name}
-            onChange={(e) => setProfile({ ...profile, name: e.target.value })} />
-          <FormField id="field" label="Filière" as="select" value={profile.field} error={profileErrors.field}
-            onChange={(e) => setProfile({ ...profile, field: e.target.value })}>
-            <option value="">Non renseignée</option>
-            {FIELDS_OF_STUDY.map((f) => <option key={f} value={f}>{f}</option>)}
-          </FormField>
-          {profileMsg && <p className="small" role="status">{profileMsg}</p>}
-          <button type="submit" className="btn btn-primary">Enregistrer</button>
-        </form>
-
-        <form className="card form" onSubmit={savePassword} noValidate>
-          <h2>Mot de passe</h2>
-          <FormField id="currentPassword" label="Mot de passe actuel" type="password" autoComplete="current-password"
-            value={pwd.currentPassword} error={pwdErrors.currentPassword}
-            onChange={(e) => setPwd({ ...pwd, currentPassword: e.target.value })} />
-          <FormField id="newPassword" label="Nouveau mot de passe" type="password" autoComplete="new-password"
-            hint="8 caractères minimum" value={pwd.newPassword} error={pwdErrors.newPassword}
-            onChange={(e) => setPwd({ ...pwd, newPassword: e.target.value })} />
-          <FormField id="confirm" label="Confirmer le nouveau mot de passe" type="password" autoComplete="new-password"
-            value={pwd.confirm} error={pwdErrors.confirm}
-            onChange={(e) => setPwd({ ...pwd, confirm: e.target.value })} />
-          {pwdMsg && <p className="small" role="status">{pwdMsg}</p>}
-          <button type="submit" className="btn btn-primary">Changer le mot de passe</button>
-        </form>
-      </div>
-    </>
+      <form className="box stack" style={{ '--gap': '20px' }} onSubmit={saveProfile} noValidate>
+        <h2 className="h3">Informations</h2>
+        {profileMsg && <Alert tone={profileMsg.tone}>{profileMsg.text}</Alert>}
+        <FormField label="Nom complet" value={profile.name} onChange={(e) => setProfile({ ...profile, name: e.target.value })} error={profileErrors.name} />
+        <FormField label="Filière" value={profile.field} onChange={(e) => setProfile({ ...profile, field: e.target.value })} error={profileErrors.field} />
+        <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-end' }}>Enregistrer</button>
+      </form>
+      <form className="box stack" style={{ '--gap': '20px' }} onSubmit={savePassword} noValidate>
+        <h2 className="h3">Mot de passe</h2>
+        {pwdMsg && <Alert tone={pwdMsg.tone}>{pwdMsg.text}</Alert>}
+        <FormField label="Mot de passe actuel" type="password" autoComplete="current-password" value={pwd.currentPassword}
+          onChange={(e) => setPwd({ ...pwd, currentPassword: e.target.value })} error={pwdErrors.currentPassword} />
+        <FormField label="Nouveau mot de passe" type="password" autoComplete="new-password" value={pwd.newPassword}
+          onChange={(e) => setPwd({ ...pwd, newPassword: e.target.value })} error={pwdErrors.newPassword} help="8 caractères minimum." />
+        <button type="submit" className="btn btn-primary" style={{ alignSelf: 'flex-end' }}>Changer le mot de passe</button>
+      </form>
+    </div>
   );
 }

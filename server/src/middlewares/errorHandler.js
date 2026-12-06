@@ -1,48 +1,44 @@
-const mongoose = require('mongoose');
-const ApiError = require('../utils/ApiError');
+import mongoose from 'mongoose';
+import { ApiError } from '../utils/ApiError.js';
+import { env } from '../config/env.js';
 
-// Route inconnue -> 404
-function notFound(req, res, next) {
-  next(ApiError.notFound(`Route introuvable : ${req.method} ${req.originalUrl}`));
-}
-
-// Middleware d'erreurs centralisé : TOUTES les erreurs finissent ici.
-// Format de réponse unique : { message, errors? }
+// Middleware d'erreurs centralisé (NF-Q2).
+// Toutes les erreurs ont le même format : { message, errors? }
 // eslint-disable-next-line no-unused-vars
-function errorHandler(err, req, res, next) {
-  let status = err.statusCode || 500;
-  let message = err.message || 'Erreur interne du serveur';
-  let errors = err.errors;
-
-  // Id MongoDB mal formé (ex. /api/events/123) -> 400
-  if (err instanceof mongoose.Error.CastError) {
-    status = 400;
-    message = `Identifiant invalide : ${err.value}`;
-    errors = undefined;
+export function errorHandler(err, req, res, next) {
+  // 1. Erreurs métier levées volontairement
+  if (err instanceof ApiError) {
+    const body = { message: err.message };
+    if (err.errors) body.errors = err.errors;
+    return res.status(err.statusCode).json(body);
   }
-  // Validation Mongoose (filet de sécurité derrière Zod) -> 422
+
+  // 2. Validation Mongoose (filet de sécurité derrière Zod) → 422
   if (err instanceof mongoose.Error.ValidationError) {
-    status = 422;
-    message = 'Données invalides';
-    errors = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
+    const errors = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
+    return res.status(422).json({ message: 'Données invalides', errors });
   }
-  // Index unique violé (ex. email déjà utilisé) -> 409
-  if (err.code === 11000) {
-    status = 409;
+
+  // 3. Id mal formé → 400
+  if (err instanceof mongoose.Error.CastError) {
+    return res.status(400).json({ message: `Valeur invalide pour ${err.path}` });
+  }
+
+  // 4. Clé unique en double (ex. email) → 409
+  if (err?.code === 11000) {
     const field = Object.keys(err.keyValue || {})[0] || 'champ';
-    message = field === 'email' ? 'Cet email est déjà utilisé' : `Valeur déjà utilisée : ${field}`;
-    errors = undefined;
-  }
-  // JSON mal formé dans le corps de la requête -> 400
-  if (err.type === 'entity.parse.failed') {
-    status = 400;
-    message = 'JSON invalide dans le corps de la requête';
+    return res.status(409).json({ message: `${field} déjà utilisé` });
   }
 
-  if (status === 500) console.error(err);
-  const body = { message: status === 500 ? 'Erreur interne du serveur' : message };
-  if (errors) body.errors = errors;
-  res.status(status).json(body);
+  // 5. JSON mal formé dans le corps de la requête → 400
+  if (err?.type === 'entity.parse.failed') {
+    return res.status(400).json({ message: 'JSON invalide' });
+  }
+
+  // 6. Erreur inattendue → 500 (détail seulement en développement)
+  if (env.nodeEnv !== 'test') console.error(err);
+  return res.status(500).json({
+    message: 'Erreur interne du serveur',
+    ...(env.nodeEnv === 'development' ? { detail: err.message } : {}),
+  });
 }
-
-module.exports = { notFound, errorHandler };

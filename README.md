@@ -1,206 +1,273 @@
-# CampusEvents
+# CampusEvents — plateforme des événements des clubs étudiants
 
-Plateforme des événements des clubs étudiants : les étudiants consultent les événements du campus et s'y inscrivent dans la limite des places ; les organisateurs publient leurs événements et suivent les inscrits.
+Mini-projet du module **Technologies Web Avancées** (Master Génie Logiciel MPGL2, Polytech, 2026/2027).
 
-Mini-projet du module **Technologies Web Avancées** — Master Génie Logiciel MPGL2, Polytech, S1 2026/2027.
+Ce dépôt contient :
 
-| | |
-| --- | --- |
-| Équipe | NOM Prénom (membre A) · NOM Prénom (membre B) |
-| Enseignant | Karim Labidi |
-| Version | v1.0 (13/12/2026) |
+| Dossier | Contenu | État |
+| --- | --- | --- |
+| `server/` | API REST Node.js / Express / MongoDB (Mongoose), authentification JWT | ✅ livré |
+| `client/` | Interface React (Vite, React Router), fidèle à la maquette Figma | ✅ livré |
+| `postman/` | Collection Postman couvrant toutes les routes | ✅ livré |
 
 ---
 
-## 1. Fonctionnalités
+## 1. Installation et lancement de l'API (`server/`)
 
-| N° | Fonctionnalité | Priorité | État |
-| --- | --- | --- | --- |
-| F1 | Inscription / connexion (JWT) | Obligatoire | ✅ |
-| F2 | Session conservée, pages protégées, retour à la connexion si le jeton expire | Obligatoire | ✅ |
-| F3 | Liste des événements à venir, triés par date | Obligatoire | ✅ |
-| F4 | Recherche par mot-clé et filtre par catégorie (côté API) | Obligatoire | ✅ |
-| F5 | Détail d'un événement (inscrits / capacité) | Obligatoire | ✅ |
-| F6 | Publication d'un événement avec validation côté API | Obligatoire | ✅ |
-| F7 | Modification / annulation / suppression par l'organisateur (403 sinon) | Obligatoire | ✅ |
-| F8 | Inscription / désinscription avec la règle des places, page « Mes inscriptions » | Obligatoire | ✅ |
-| F9 | Mes événements organisés avec la liste des inscrits | Souhaitée | ✅ |
-| F10 | Pagination côté API (`?page=&limit=`) | Souhaitée | ✅ |
-| F11 | Commentaires (l'auteur peut supprimer le sien) | Souhaitée | ✅ |
-| F12 | Profil : nom, filière, mot de passe | Souhaitée | ✅ |
-| F13 | Rôle administrateur : modifier ou supprimer n'importe quel événement | Souhaitée | ✅ |
-| F16 | Export CSV des inscrits par l'organisateur | Bonus | ✅ |
+### Prérequis
 
-## 2. Architecture
+- **Node.js 18 ou plus** (`node -v`)
+- **MongoDB** : soit installé en local (MongoDB Community Server + MongoDB Compass), soit un cluster gratuit **MongoDB Atlas**.
 
-```mermaid
-flowchart LR
-  subgraph Client["Frontend React (Vite) :5173"]
-    P[Pages] --> C[Composants]
-    P --> A[AuthContext]
-    P --> H[Client HTTP unique<br/>api/client.js]
-    A --> H
-  end
-  subgraph Serveur["API Node.js / Express :5000"]
-    R[Routes] --> M[Middlewares<br/>auth JWT, validate Zod,<br/>isOwnerOrAdmin, erreurs]
-    M --> CT[Contrôleurs]
-    CT --> S[Services<br/>règles métier]
-    S --> MO[Modèles Mongoose]
-  end
-  H -- "HTTP + JSON<br/>Authorization: Bearer" --> R
-  MO --> DB[(MongoDB<br/>users · events · comments)]
-```
-
-Le navigateur ne parle qu'à l'API ; seule l'API accède à MongoDB. Une requête traverse toujours les couches dans le même ordre : **route → middlewares → contrôleur → service → modèle**.
-
-```text
-campus-events/
-├── README.md
-├── postman/CampusEvents.postman_collection.json   # 51 requêtes, toutes les routes
-├── server/
-│   ├── .env.example
-│   ├── scripts/test-concurrence.js                 # démonstration de la règle des places
-│   └── src/
-│       ├── app.js, server.js
-│       ├── config/       env.js, db.js
-│       ├── models/       User.js, Event.js, Comment.js
-│       ├── validators/   schémas Zod (auth, event, comment, me)
-│       ├── middlewares/  auth.js, isOwnerOrAdmin.js, validate.js, errorHandler.js
-│       ├── services/     logique métier (auth, event, registration, comment, me)
-│       ├── controllers/  un contrôleur par ressource
-│       ├── routes/       auth, event, me, comment
-│       └── seed/seed.js
-└── client/
-    ├── .env.example
-    └── src/
-        ├── main.jsx, App.jsx, index.css
-        ├── api/          client.js (client HTTP unique), auth.js, events.js, me.js
-        ├── context/      AuthContext.jsx, auth-context.js
-        ├── hooks/        useAuth.js
-        ├── components/   EventCard, EventForm, Comments, Navbar, ProtectedRoute, FormField, …
-        └── pages/        EventsList, EventDetail, EventCreate, EventEdit, MyRegistrations, MyEvents, Profile, Login, Register, NotFound
-```
-
-## 3. Modèle de données
-
-```text
-users    { name, email (unique), password (haché bcrypt, select:false), role: "student"|"admin", field, createdAt }
-events   { title (3-100), description, club, category: "sport"|"culture"|"sciences"|"autre",
-           date (future), location, capacity (>= 1), organizer → users, participants: [→ users],
-           status: "published"|"cancelled", createdAt, updatedAt }
-comments { event → events, author → users, text (<= 500), createdAt }
-```
-
-Les inscriptions sont le tableau `participants` de l'événement. L'API ajoute deux champs calculés : `participantsCount` et `remainingSeats`.
-
-**Règle des places.** L'inscription est une seule mise à jour atomique : `findOneAndUpdate` avec la condition « publié, à venir, non inscrit, `size(participants) < capacity` » et l'opérateur `$addToSet`. Si deux étudiants cliquent en même temps sur la dernière place, MongoDB applique les mises à jour l'une après l'autre : la seconde ne correspond plus au filtre et reçoit 409. Démonstration : `npm run test:places` (résultat `[201, 409]`, `Inscrits : 1 / 1`).
-
-## 4. Routes de l'API
-
-Base : `http://localhost:5000/api`. Les routes « Connecté » demandent l'en-tête `Authorization: Bearer <token>`.
-
-| Méthode | Route | Accès | Codes |
-| --- | --- | --- | --- |
-| POST | `/auth/register` | Public | 201, 409, 422 |
-| POST | `/auth/login` | Public | 200, 401, 422 |
-| GET | `/auth/me` | Connecté | 200, 401 |
-| GET | `/events?q=&category=&page=&limit=` | Public | 200, 422 |
-| GET | `/events/:id` | Public | 200, 400, 404 |
-| POST | `/events` | Connecté | 201, 401, 422 |
-| PUT | `/events/:id` | Organisateur ou admin | 200, 401, 403, 404, 409, 422 |
-| DELETE | `/events/:id` | Organisateur ou admin | 204, 401, 403, 404 |
-| POST | `/events/:id/registrations` | Connecté | 201, 400, 401, 404, 409 |
-| DELETE | `/events/:id/registrations` | Connecté | 204, 400, 401, 404 |
-| GET | `/me/registrations` | Connecté | 200, 401 |
-| GET | `/me/events` | Connecté | 200, 401 |
-| PUT | `/me` | Connecté | 200, 401, 422 |
-| PUT | `/me/password` | Connecté | 204, 401, 422 |
-| GET | `/events/:id/comments` | Public | 200, 400 |
-| POST | `/events/:id/comments` | Connecté | 201, 401, 404, 422 |
-| DELETE | `/comments/:id` | Auteur ou admin | 204, 401, 403, 404 |
-| GET | `/events/:id/participants.csv` | Organisateur ou admin | 200, 401, 403, 404 |
-
-Format d'erreur unique : `{ "message": "…", "errors": [ { "field": "…", "message": "…" } ] }` (`errors` seulement pour 422).
-
-## 5. Installation et lancement
-
-Prérequis : Node.js 18+, MongoDB 7+ (local ou Atlas), Git.
+### Étapes
 
 ```bash
-git clone https://github.com/VOTRE-COMPTE/campus-events.git
-cd campus-events
-
-# API
 cd server
-npm install
-cp .env.example .env        # Windows : copy .env.example .env, puis remplir JWT_SECRET
-npm run seed
-npm run dev                 # http://localhost:5000/api
-
-# Frontend (second terminal)
-cd client
-npm install
-cp .env.example .env
-npm run dev                 # http://localhost:5173
+npm install                 # 1. installer les dépendances
+cp .env.example .env        # 2. créer le fichier d'environnement (Windows : copy .env.example .env)
+#    → ouvrir .env et changer JWT_SECRET (et MONGO_URI si vous utilisez Atlas)
+npm run seed                # 3. remplir la base avec les données de démonstration
+npm run dev                 # 4. démarrer l'API avec rechargement automatique
 ```
 
-### Variables d'environnement
+L'API répond sur **http://localhost:5000/api** (test rapide : `GET /api/health` → `{ "status": "ok" }`).
 
-| Fichier | Variable | Exemple | Rôle |
-| --- | --- | --- | --- |
-| `server/.env` | `PORT` | `5000` | Port de l'API |
-| `server/.env` | `MONGO_URI` | `mongodb://127.0.0.1:27017/campus-events` | Connexion MongoDB |
-| `server/.env` | `JWT_SECRET` | longue chaîne aléatoire | Signature des jetons |
-| `server/.env` | `JWT_EXPIRES_IN` | `1d` | Durée de validité du jeton |
-| `server/.env` | `CLIENT_URL` | `http://localhost:5173` | Origine autorisée par CORS |
-| `client/.env` | `VITE_API_URL` | `http://localhost:5000/api` | Adresse de l'API |
+### Variables d'environnement (`server/.env`)
+
+| Variable | Exemple | Rôle |
+| --- | --- | --- |
+| `PORT` | `5000` | Port de l'API |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/campus-events` | Connexion MongoDB |
+| `JWT_SECRET` | une longue chaîne aléatoire | Signature des jetons (obligatoire) |
+| `JWT_EXPIRES_IN` | `1d` | Durée de validité d'un jeton |
+| `CLIENT_URL` | `http://localhost:5173` | Seule origine autorisée par CORS |
+
+Le fichier `.env` est ignoré par Git ; seul `.env.example` est versionné.
 
 ### Comptes de démonstration (créés par `npm run seed`)
 
-| Compte | Email | Mot de passe | Rôle |
-| --- | --- | --- | --- |
-| Administrateur | admin@campus.tn | Admin1234 | admin |
-| Sara | sara@campus.tn | Student123 | student |
-| Youssef | youssef@campus.tn | Student123 | student |
+Mot de passe commun : **`Campus2026!`**
 
-Le seed crée aussi 10 événements (dont un complet, un à une place, un annulé) et 2 commentaires.
-
-### Scripts
-
-| Dossier | Commande | Rôle |
+| Email | Rôle | Particularité |
 | --- | --- | --- |
-| server | `npm run dev` | API avec rechargement automatique |
-| server | `npm run seed` | Réinitialise la base de démonstration |
-| server | `npm run test:places` | Deux inscriptions simultanées à la dernière place |
-| client | `npm run dev` | Frontend en développement |
-| client | `npm run build` | Version de production dans `client/dist` |
+| `admin@campus.tn` | administrateur | peut modifier / supprimer tous les événements |
+| `sara@campus.tn` | étudiante | inscrite à 3 événements, organise le théâtre (complet) |
+| `youssef@campus.tn` | étudiant | organise l'atelier robotique (1 place restante) |
+| `amira@campus.tn` | étudiante | organise le tournoi de football |
+| `mehdi@campus.tn` | étudiant | organise le pitch day et le hackathon |
 
-## 6. Tests
+Le seed crée aussi **10 événements** (dates calculées à partir du jour du seed) : un presque complet, un complet, un annulé, et 2 commentaires.
 
-- **Postman** : importer `postman/CampusEvents.postman_collection.json`, lancer `npm run seed`, puis *Run collection*. Les 51 requêtes vérifient elles-mêmes leur code de réponse (succès, 401, 403, 404, 409, 422).
-- **Règle des places** : `npm run test:places`.
+---
 
-## 7. Sécurité
+## 2. Installation et lancement de l'interface React
 
-- Mots de passe hachés avec bcrypt, jamais renvoyés (`select: false` + suppression dans `toJSON`).
-- Secret JWT dans `.env` (ignoré par Git) ; `.env.example` fourni.
-- Droits vérifiés côté serveur (`auth`, `isOwnerOrAdmin`) : un appel direct depuis Postman reçoit aussi 403.
-- Toutes les entrées validées par Zod ; champs inconnus ignorés (le client ne peut pas imposer `organizer` ou `participants`).
-- CORS limité à l'origine du frontend.
+Dans un **second terminal** (l'API doit tourner) :
 
-## 8. Captures d'écran
+```bash
+cd client
+npm install
+npm run dev                 # http://localhost:5173
+```
 
-| Liste des événements | Détail et inscription |
-| --- | --- |
-| ![Liste](docs/screenshots/liste.png) | ![Détail](docs/screenshots/detail.png) |
+Par défaut l'interface appelle `http://localhost:5000/api`. Pour une autre adresse, copier `client/.env.example` en `client/.env` et modifier `VITE_API_URL`.
 
-| Publier un événement | Mes événements et inscrits |
-| --- | --- |
-| ![Formulaire](docs/screenshots/formulaire.png) | ![Mes événements](docs/screenshots/mes-evenements.png) |
+### Pages
 
-## 9. Répartition du travail
-
-| Membre | Backend | Frontend | Transverse |
+| Route | Page | Accès | Fonctionnalités |
 | --- | --- | --- | --- |
-| A — NOM Prénom | Config, erreurs, auth (F1), publication / modification / suppression (F6, F7), profil (F12), admin (F13) | AuthContext, client HTTP, routage, Connexion / Inscription, EventForm, Profil | README |
-| B — NOM Prénom | Modèle Event, liste / filtre / détail (F3–F5), règle des places (F8), mes événements (F9), commentaires (F11), CSV (F16) | Liste, Détail, EventCard, Mes inscriptions, Mes événements, Commentaires | Seed, Postman, script de concurrence |
+| `/` | Liste, recherche, filtre par catégorie, pagination (filtres gardés dans l'URL) | Public | F3, F4, F10 |
+| `/events/:id` | Détail, jauge des places, S'inscrire / Se désinscrire, commentaires | Public | F5, F8, F11 |
+| `/login`, `/register` | Connexion et création de compte, erreurs de l'API sous les champs | Public | F1 |
+| `/events/new`, `/events/:id/edit` | Formulaire `EventForm` (publication, modification, annulation, suppression) | Connecté | F6, F7 |
+| `/me/registrations` | Mes inscriptions (à venir et passées) | Connecté | F8 |
+| `/me/events` | Mes événements, tableau des inscrits, export CSV | Connecté | F9, F16 |
+| `/me/profile` | Profil et mot de passe | Connecté | F12 |
+| `*` | Page 404 | Public | — |
+
+### Organisation du code
+
+```
+client/src/
+├── main.jsx, App.jsx        # point d'entrée et routes React Router
+├── api/client.js            # client HTTP unique : jeton Bearer, erreurs ApiError, 401 → déconnexion
+├── api/endpoints.js         # une fonction par route de l'API
+├── context/AuthContext.jsx  # utilisateur, login, register, logout ; jeton dans localStorage (F2)
+├── hooks/useAsync.js        # états chargement / erreur / données (NF-E1)
+├── components/              # EventCard, EventForm, Navbar, ProtectedRoute, FormField, Pagination, ui (badges, alertes, états)
+├── pages/                   # une page par route
+├── utils/format.js          # dates en français, statut des places
+└── styles/global.css        # couleurs et typographie de la maquette (variables CSS), responsive
+```
+
+Points notables :
+
+- **Session (F2)** : le jeton survit au rechargement ; une page réservée redirige vers `/login` puis revient à la page demandée ; un jeton expiré (réponse 401) déconnecte l'utilisateur.
+- **Droits** : les boutons Modifier / Supprimer ne s'affichent que pour l'organisateur ou l'administrateur, mais la vraie protection reste le 403 de l'API.
+- **Responsive (NF-E3)** : grille 3 → 2 → 1 colonne, menu repliable sous 760 px.
+
+---
+
+## 3. Architecture
+
+```
+Navigateur (React)  ──HTTP/JSON + Bearer token──▶  API Express  ──Mongoose──▶  MongoDB
+```
+
+L'API est organisée en couches : **routes → middlewares → contrôleurs → services → modèles**.
+
+```
+server/
+├── .env.example
+├── package.json
+├── src/
+│   ├── app.js                  # configuration Express (CORS, JSON, routes, erreurs)
+│   ├── server.js               # connexion MongoDB puis démarrage
+│   ├── config/                 # env.js (variables), db.js (connexion)
+│   ├── models/                 # User, Event, Comment (Mongoose)
+│   ├── validators/schemas.js   # schémas Zod de toutes les entrées
+│   ├── middlewares/            # auth (JWT), isOwnerOrAdmin (403), validate (422/400), errorHandler, notFound
+│   ├── controllers/            # requête HTTP → service → réponse
+│   ├── services/               # logique métier (dont la règle des places)
+│   ├── routes/                 # /api/auth, /api/events, /api/me, /api/comments
+│   ├── utils/                  # ApiError, asyncHandler, serializeEvent
+│   └── seed/seed.js            # npm run seed
+└── tests/api.test.js           # tests automatisés (npm test)
+```
+
+### Modèle de données
+
+- **users** : `name`, `email` (unique), `password` (haché bcrypt, jamais renvoyé), `role` (`student` | `admin`), `field`, dates.
+- **events** : `title` (3-100 car.), `description`, `club`, `category` (`sport` | `culture` | `sciences` | `autre`), `date` (future), `location`, `capacity` (≥ 1), `organizer` → users, `participants` → [users], `status` (`published` | `cancelled`), dates.
+- **comments** : `event` → events, `author` → users, `text` (≤ 500 car.), `createdAt`.
+
+### La règle des places
+
+L'inscription utilise **une seule** opération atomique MongoDB :
+
+```js
+Event.findOneAndUpdate(
+  { _id, status: 'published', date: { $gt: maintenant },
+    participants: { $ne: userId },
+    $expr: { $lt: [{ $size: '$participants' }, '$capacity'] } },
+  { $addToSet: { participants: userId } },
+  { new: true }
+)
+```
+
+Si deux étudiants cliquent en même temps sur la dernière place, MongoDB applique les deux mises à jour l'une après l'autre ; la seconde ne correspond plus au filtre, renvoie `null`, et l'API répond **409 « Événement complet »**. Lire l'événement, vérifier en JavaScript puis enregistrer laisserait passer les deux inscriptions. La modification de capacité utilise le même principe (`$expr` : capacité ≥ nombre d'inscrits, sinon 409).
+
+---
+
+## 4. Routes de l'API
+
+Les routes « Connecté » exigent l'en-tête `Authorization: Bearer <token>`.
+
+| Méthode | Route | Accès | Rôle | Codes |
+| --- | --- | --- | --- | --- |
+| POST | `/api/auth/register` | Public | Créer un compte → `{ token, user }` | 201, 409, 422 |
+| POST | `/api/auth/login` | Public | Se connecter → `{ token, user }` | 200, 401, 422 |
+| GET | `/api/auth/me` | Connecté | Utilisateur du jeton | 200, 401 |
+| GET | `/api/events?q=&category=&page=&limit=` | Public | Événements à venir, filtrés, paginés | 200, 422 |
+| GET | `/api/events/:id` | Public | Détail (+ `isRegistered`, `isOrganizer` si connecté) | 200, 400, 404 |
+| POST | `/api/events` | Connecté | Publier | 201, 401, 422 |
+| PUT | `/api/events/:id` | Organisateur / admin | Modifier (dont `status: "cancelled"`) | 200, 401, 403, 404, 409, 422 |
+| DELETE | `/api/events/:id` | Organisateur / admin | Supprimer | 204, 401, 403, 404 |
+| POST | `/api/events/:id/registrations` | Connecté | S'inscrire | 201, 401, 404, 409 |
+| DELETE | `/api/events/:id/registrations` | Connecté | Se désinscrire | 204, 401, 404 |
+| GET | `/api/me/registrations` | Connecté | Mes inscriptions | 200, 401 |
+| GET | `/api/me/events` | Connecté | Mes événements + inscrits (S) | 200, 401 |
+| GET | `/api/events/:id/comments` | Public | Commentaires (S) | 200, 404 |
+| POST | `/api/events/:id/comments` | Connecté | Commenter (S) | 201, 401, 404, 422 |
+| DELETE | `/api/comments/:id` | Auteur / admin | Supprimer un commentaire (S) | 204, 403, 404 |
+| PUT | `/api/me` | Connecté | Modifier nom / filière (S) | 200, 422 |
+| PUT | `/api/me/password` | Connecté | Changer de mot de passe (S) | 204, 422 |
+| GET | `/api/events/:id/participants.csv` | Organisateur / admin | Export CSV des inscrits (bonus) | 200, 403 |
+
+Format d'erreur unique : `{ "message": "...", "errors": [{ "field": "date", "message": "La date doit être dans le futur" }] }`.
+
+Réponse de la liste : `{ items, page, limit, total, totalPages }`. Chaque événement contient `participantsCount` et `remainingSeats` ; la liste des participants n'est visible que par l'organisateur via `/api/me/events`.
+
+---
+
+## 5. Tests
+
+### Postman
+
+Importer `postman/CampusEvents.postman_collection.json`, lancer `npm run seed`, puis exécuter la collection dans l'ordre (Runner) : 36 requêtes, chacune avec son test de statut. Les jetons et les ids sont enregistrés automatiquement dans les variables de la collection.
+
+### Tests automatisés (bonus F17)
+
+```bash
+cd server
+npm test
+```
+
+33 scénarios (`node:test` + `supertest`) : authentification, liste et filtres, droits 403, validation 422, règle des places dont **10 inscriptions simultanées sur 1 place → 1 seul succès**, commentaires, profil, export CSV.
+
+Par défaut les tests démarrent une base MongoDB en mémoire (`mongodb-memory-server`, qui télécharge MongoDB au premier lancement). Pour utiliser votre MongoDB local à la place :
+
+```bash
+# macOS / Linux
+MONGO_TEST_URI=mongodb://127.0.0.1:27017/campus-events-test npm test
+# Windows PowerShell
+$env:MONGO_TEST_URI="mongodb://127.0.0.1:27017/campus-events-test"; npm test
+```
+
+⚠️ Les tests vident la base indiquée : n'utilisez jamais la base de développement.
+
+---
+
+## 6. Correspondance avec le cahier des charges
+
+| Fonctionnalité | Où dans le code |
+| --- | --- |
+| F1 Inscription / connexion | `services/auth.service.js`, `routes/auth.routes.js` |
+| F2 Session et pages protégées | API : `middlewares/auth.js` · Interface : `context/AuthContext.jsx`, `components/ProtectedRoute.jsx` |
+| F3 F4 F10 Liste, recherche, pagination | `services/event.service.js → list` |
+| F5 Détail | `controllers/event.controller.js → getById`, `utils/serializeEvent.js` |
+| F6 F7 Publication, modification, suppression | `services/event.service.js`, `middlewares/isOwnerOrAdmin.js` |
+| F8 Inscriptions + règle des places | `services/registration.service.js` |
+| F9 Mes événements organisés | `controllers/me.controller.js → myEvents` |
+| F11 Commentaires | `services/comment.service.js` |
+| F12 Profil | `services/user.service.js` |
+| F13 Administrateur | `middlewares/isOwnerOrAdmin.js` (`role === 'admin'`) |
+| F16 Export CSV (bonus) | `services/event.service.js → participantsCsv` |
+| F17 Tests automatisés (bonus) | `tests/api.test.js` |
+
+> Note : le hachage utilise `bcryptjs`, implémentation JavaScript de bcrypt (même algorithme, aucune compilation native nécessaire sous Windows).
+
+---
+
+## 7. Captures d'écran
+
+Captures des pages principales, prises avec les données de démonstration du seed (compte `sara@campus.tn`).
+
+| Liste des événements (F3, F4, F10) | Détail et inscription (F5, F8, F11) |
+| --- | --- |
+| ![Liste des événements](docs/captures/01-liste.png) | ![Détail d'un événement](docs/captures/02-detail.png) |
+
+| Connexion (F1) | Création de compte : email déjà utilisé (409) |
+| --- | --- |
+| ![Connexion](docs/captures/03-connexion.png) | ![Création de compte](docs/captures/04-inscription.png) |
+
+| Publication : erreurs de validation (F6, 422) | Mes inscriptions (F8) |
+| --- | --- |
+| ![Publier un événement](docs/captures/05-publier.png) | ![Mes inscriptions](docs/captures/06-mes-inscriptions.png) |
+
+| Mes événements organisés et inscrits (F9, F16) | Version mobile (NF-E3) |
+| --- | --- |
+| ![Mes événements](docs/captures/07-mes-evenements.png) | ![Version mobile](docs/captures/08-mobile.png) |
+
+---
+
+## 8. Répartition du travail
+
+> À compléter par le binôme avant le tag v1.0 (le sujet demande la répartition réelle).
+
+| Membre | Fonctionnalités (API + interface) | Parties transverses |
+| --- | --- | --- |
+| _Nom Prénom (membre A)_ | F1, F2, F6, F7, F12, F13 | Middlewares JWT et erreurs, AuthContext, client HTTP |
+| _Nom Prénom (membre B)_ | F3, F4, F5, F8, F9, F10, F11 | Seed, collection Postman, README |
+
+Documents de conception : cahier des charges, diagrammes UML (PlantUML) et maquette Figma.

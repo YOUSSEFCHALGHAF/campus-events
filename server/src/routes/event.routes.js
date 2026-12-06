@@ -1,28 +1,39 @@
-const router = require('express').Router();
-const validate = require('../middlewares/validate');
-const auth = require('../middlewares/auth');
-const isOwnerOrAdmin = require('../middlewares/isOwnerOrAdmin');
-const ctrl = require('../controllers/event.controller');
-const registrationCtrl = require('../controllers/registration.controller');
-const commentCtrl = require('../controllers/comment.controller');
-const { commentSchema } = require('../validators/comment.validator');
-const { createEventSchema, updateEventSchema, listQuerySchema } = require('../validators/event.validator');
+import { Router } from 'express';
+import * as events from '../controllers/event.controller.js';
+import * as registrations from '../controllers/registration.controller.js';
+import * as comments from '../controllers/comment.controller.js';
+import { auth, optionalAuth } from '../middlewares/auth.js';
+import { isOwnerOrAdmin } from '../middlewares/isOwnerOrAdmin.js';
+import { validate, validateObjectId } from '../middlewares/validate.js';
+import { asyncHandler } from '../utils/asyncHandler.js';
+import {
+  createEventSchema,
+  updateEventSchema,
+  listEventsQuery,
+  commentSchema,
+} from '../validators/schemas.js';
 
-router.get('/', validate(listQuerySchema, 'query'), ctrl.list);                       // public
-router.get('/:id', ctrl.getById);                                                      // public, 404
-router.post('/', auth, validate(createEventSchema), ctrl.create);                      // 201, 401, 422
-router.put('/:id', auth, isOwnerOrAdmin, validate(updateEventSchema), ctrl.update);    // 200, 403, 404, 409, 422
-router.delete('/:id', auth, isOwnerOrAdmin, ctrl.remove);                              // 204, 403, 404
+const router = Router();
+const id = validateObjectId('id');
 
-// F8 : inscription / désinscription de l'utilisateur connecté
-router.post('/:id/registrations', auth, registrationCtrl.register);     // 201, 401, 404, 409
-router.delete('/:id/registrations', auth, registrationCtrl.unregister); // 204, 401, 404
+// Public (le jeton, s'il est présent, sert à calculer isRegistered / isOrganizer)
+router.get('/', optionalAuth, validate({ query: listEventsQuery }), asyncHandler(events.list));
+router.get('/:id', id, optionalAuth, asyncHandler(events.getById));
 
-// F11 : commentaires d'un événement
-router.get('/:id/comments', commentCtrl.list);                                         // 200, 400
-router.post('/:id/comments', auth, validate(commentSchema), commentCtrl.create);       // 201, 401, 404, 422
+// Connecté
+router.post('/', auth, validate({ body: createEventSchema }), asyncHandler(events.create));
 
-// F16 (bonus) : export CSV des inscrits, réservé à l'organisateur ou à l'admin
-router.get('/:id/participants.csv', auth, isOwnerOrAdmin, ctrl.exportParticipants);    // 200, 401, 403, 404
+// Organisateur ou administrateur — ordre : auth → id → droits → validation
+router.put('/:id', auth, id, isOwnerOrAdmin, validate({ body: updateEventSchema }), asyncHandler(events.update));
+router.delete('/:id', auth, id, isOwnerOrAdmin, asyncHandler(events.remove));
+router.get('/:id/participants.csv', auth, id, isOwnerOrAdmin, asyncHandler(events.exportCsv));
 
-module.exports = router;
+// Inscriptions (F8)
+router.post('/:id/registrations', auth, id, asyncHandler(registrations.register));
+router.delete('/:id/registrations', auth, id, asyncHandler(registrations.unregister));
+
+// Commentaires (F11)
+router.get('/:id/comments', id, asyncHandler(comments.list));
+router.post('/:id/comments', auth, id, validate({ body: commentSchema }), asyncHandler(comments.create));
+
+export default router;

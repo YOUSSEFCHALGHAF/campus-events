@@ -1,101 +1,104 @@
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { getEvents } from '../api/events';
-import EventCard from '../components/EventCard';
-import Loader from '../components/Loader';
-import ErrorMessage from '../components/ErrorMessage';
-import EmptyState from '../components/EmptyState';
-import { CATEGORIES } from '../utils/format';
+import { Link, useSearchParams } from 'react-router-dom';
+import { eventsApi } from '../api/endpoints.js';
+import { useAsync } from '../hooks/useAsync.js';
+import { useAuth } from '../context/AuthContext.jsx';
+import EventCard from '../components/EventCard.jsx';
+import Pagination from '../components/Pagination.jsx';
+import Icon from '../components/Icon.jsx';
+import { CardSkeletons, EmptyState, ErrorState } from '../components/ui.jsx';
+import { CATEGORIES } from '../utils/format.js';
 
-const LIMIT = 6;
+const PAGE_SIZE = 9;
 
-// F3 (liste), F4 (recherche + filtre côté API), F10 (pagination)
+// Écran 01 — Liste des événements (F3), recherche et filtre côté API (F4), pagination (F10).
+// Les filtres sont gardés dans l'URL (?q=&category=&page=) : le bouton Retour fonctionne.
 export default function EventsList() {
-  // Les filtres sont gardés dans l'URL (?q=&category=&page=) : le bouton Retour et le partage du lien marchent.
-  const [searchParams, setSearchParams] = useSearchParams();
-  const q = searchParams.get('q') || '';
-  const category = searchParams.get('category') || '';
-  const page = Number(searchParams.get('page')) || 1;
+  const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const q = params.get('q') || '';
+  const category = params.get('category') || '';
+  const page = Number(params.get('page')) || 1;
+  const [search, setSearch] = useState(q);
 
-  const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const [reload, setReload] = useState(0);
-
+  // Recherche « en direct » avec un petit délai pour ne pas appeler l'API à chaque touche
   useEffect(() => {
-    let ignore = false; // évite d'afficher une réponse arrivée trop tard
-    setLoading(true);
-    setError('');
-    getEvents({ q, category, page, limit: LIMIT })
-      .then((res) => { if (!ignore) setData(res); })
-      .catch((err) => { if (!ignore) setError(err.message); })
-      .finally(() => { if (!ignore) setLoading(false); });
-    return () => { ignore = true; };
-  }, [q, category, page, reload]);
+    if (search === q) return undefined;
+    const t = setTimeout(() => update({ q: search, page: '' }), 350);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
 
-  const updateParams = (changes) => {
-    const next = { q, category, page: 1, ...changes };
-    const clean = Object.fromEntries(Object.entries(next).filter(([, v]) => v !== '' && v !== 1));
-    setSearchParams(clean);
-  };
+  function update(changes) {
+    const next = new URLSearchParams(params);
+    Object.entries(changes).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    setParams(next);
+  }
 
-  const handleSearch = (e) => {
-    e.preventDefault();
-    updateParams({ q: e.target.elements.q.value.trim() });
-  };
+  const { data, error, loading, reload } = useAsync(
+    () => eventsApi.list({ q, category, page, limit: PAGE_SIZE }),
+    [q, category, page]
+  );
 
   return (
     <>
-      <div className="page-head">
-        <h1>Les événements du campus</h1>
-        <p className="muted">Ateliers, tournois, soirées : inscrivez-vous aux activités des clubs étudiants, dans la limite des places disponibles.</p>
-      </div>
-
-      <section className="card toolbar" aria-label="Recherche et filtres">
-        <form className="search" role="search" onSubmit={handleSearch}>
-          <label htmlFor="q" className="sr-only">Rechercher un événement</label>
-          {/* key={q} : le champ se réinitialise si l'URL change (bouton Retour) */}
-          <input id="q" key={q} name="q" type="search" className="input" placeholder="Rechercher par titre (ex. robot)" defaultValue={q} />
-          <button type="submit" className="btn btn-primary">Rechercher</button>
-        </form>
-        <div className="pills" role="group" aria-label="Filtrer par catégorie">
-          {[{ value: '', label: 'Toutes' }, ...CATEGORIES].map((c) => (
-            <button key={c.value} type="button" aria-pressed={category === c.value}
-              className={category === c.value ? 'pill pill-active' : 'pill'}
-              onClick={() => updateParams({ category: c.value })}>
-              {c.label}
-            </button>
-          ))}
+      <section className="hero">
+        <div className="container">
+          <h1 className="h1">Les événements des clubs du campus</h1>
+          <p className="lead">
+            Robotique, théâtre, sport, entrepreneuriat… Trouvez un événement et réservez votre place en un clic.
+          </p>
+          <Link to="/events/new" className="btn btn-primary">Publier un événement</Link>
         </div>
       </section>
 
-      {loading && <Loader />}
-      {!loading && error && <ErrorMessage message={error} onRetry={() => setReload((n) => n + 1)} />}
-      {!loading && !error && data && (
-        data.items.length === 0 ? (
-          <EmptyState title="Aucun événement ne correspond" text="Essayez un autre mot-clé ou la catégorie « Toutes »." />
-        ) : (
-          <>
-            <p className="muted small">{data.total} {data.total > 1 ? 'événements à venir' : 'événement à venir'}, triés par date</p>
-            <div className="grid">
-              {data.items.map((event) => <EventCard key={event.id} event={event} />)}
+      <div className="container page" style={{ gap: 32 }}>
+        <div className="spread">
+          <div className="row" style={{ '--gap': '24px' }}>
+            <label className="search">
+              <Icon name="search" size={18} className="muted" />
+              <span className="sr-only">Rechercher un événement</span>
+              <input
+                type="search" value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Rechercher un événement (ex. robot)…"
+              />
+            </label>
+            <div className="row" style={{ '--gap': '8px' }} role="group" aria-label="Filtrer par catégorie">
+              <button type="button" className={`chip${!category ? ' is-active' : ''}`} aria-pressed={!category}
+                onClick={() => update({ category: '', page: '' })}>Toutes</button>
+              {CATEGORIES.map((c) => (
+                <button key={c.value} type="button" className={`chip${category === c.value ? ' is-active' : ''}`}
+                  aria-pressed={category === c.value} onClick={() => update({ category: c.value, page: '' })}>
+                  {c.label}
+                </button>
+              ))}
             </div>
-            {data.totalPages > 1 && (
-              <nav className="pagination" aria-label="Pagination">
-                <button type="button" className="btn btn-secondary" disabled={page <= 1}
-                  onClick={() => updateParams({ page: page - 1 })}>Précédent</button>
-                {Array.from({ length: data.totalPages }, (_, i) => i + 1).map((n) => (
-                  <button key={n} type="button" aria-current={n === page ? 'page' : undefined}
-                    className={n === page ? 'btn btn-primary' : 'btn btn-secondary'}
-                    onClick={() => updateParams({ page: n })}>{n}</button>
-                ))}
-                <button type="button" className="btn btn-secondary" disabled={page >= data.totalPages}
-                  onClick={() => updateParams({ page: page + 1 })}>Suivant</button>
-              </nav>
-            )}
-          </>
-        )
-      )}
+          </div>
+          {data && <span className="muted">{data.total} événement{data.total > 1 ? 's' : ''} à venir</span>}
+        </div>
+
+        {error && <ErrorState error={error} onRetry={reload} />}
+        {!error && loading && !data && <CardSkeletons />}
+        {!error && data && data.items.length === 0 && (
+          <EmptyState message={q || category ? 'Aucun événement ne correspond à votre recherche.' : 'Aucun événement à venir pour le moment.'}>
+            {q || category ? (
+              <button type="button" className="btn btn-secondary" onClick={() => { setSearch(''); setParams({}); }}>
+                Effacer les filtres
+              </button>
+            ) : user ? (
+              <Link to="/events/new" className="btn btn-primary">Publier le premier événement</Link>
+            ) : null}
+          </EmptyState>
+        )}
+        {!error && data && data.items.length > 0 && (
+          <div className="event-grid" style={{ opacity: loading ? 0.6 : 1 }}>
+            {data.items.map((e) => <EventCard key={e._id} event={e} />)}
+          </div>
+        )}
+        {data && (
+          <Pagination page={data.page} totalPages={data.totalPages} onChange={(p) => update({ page: p > 1 ? String(p) : '' })} />
+        )}
+      </div>
     </>
   );
 }

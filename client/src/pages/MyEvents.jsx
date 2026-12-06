@@ -1,102 +1,108 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { getMyEvents } from '../api/me';
-import { exportParticipants } from '../api/events';
-import CategoryBadge from '../components/CategoryBadge';
-import Loader from '../components/Loader';
-import ErrorMessage from '../components/ErrorMessage';
-import EmptyState from '../components/EmptyState';
-import { formatDate } from '../utils/format';
+import { eventsApi, meApi } from '../api/endpoints.js';
+import { useAsync } from '../hooks/useAsync.js';
+import Icon from '../components/Icon.jsx';
+import { Alert, CategoryBadge, DateBox, EmptyState, ErrorState, Loader, SeatStatus } from '../components/ui.jsx';
+import { dateParts, formatDateTime } from '../utils/format.js';
 
-// F9 (souhaitée) : mes événements publiés avec la liste des inscrits
+// Écran 07 — Mes événements organisés et leurs inscrits (F9), export CSV (F16)
 export default function MyEvents() {
-  const [events, setEvents] = useState(null);
-  const [error, setError] = useState('');
-  const [openId, setOpenId] = useState(null);     // événement dont la liste est dépliée
-  const [csvError, setCsvError] = useState('');
-  const [reload, setReload] = useState(0);
+  const { data, error, loading, reload, setData } = useAsync(() => meApi.events(), []);
+  const [feedback, setFeedback] = useState(null);
+  const total = (data || []).reduce((n, e) => n + e.participantsCount, 0);
 
-  useEffect(() => {
-    getMyEvents().then((list) => { setEvents(list); setError(''); }).catch((err) => setError(err.message));
-  }, [reload]);
-
-  const handleExport = async (id) => {
-    setCsvError('');
+  async function remove(event) {
+    if (!window.confirm(`Supprimer définitivement « ${event.title} » ?`)) return;
     try {
-      await exportParticipants(id);
-    } catch (err) {
-      setCsvError(err.message);
-    }
-  };
+      await eventsApi.remove(event._id);
+      setData((list) => list.filter((e) => e._id !== event._id));
+      setFeedback({ tone: 'success', text: `« ${event.title} » a été supprimé.` });
+    } catch (err) { setFeedback({ tone: 'danger', text: err.message }); }
+  }
 
-  if (error) return <ErrorMessage message={error} onRetry={() => setReload((n) => n + 1)} />;
-  if (!events) return <Loader />;
+  async function exportCsv(event) {
+    try {
+      const blob = await eventsApi.exportCsv(event._id);
+      const url = URL.createObjectURL(blob);
+      const a = Object.assign(document.createElement('a'), { href: url, download: `inscrits-${event.title}.csv` });
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (err) { setFeedback({ tone: 'danger', text: err.message }); }
+  }
 
   return (
-    <>
-      <div className="page-head page-head-row">
-        <div>
-          <h1>Mes événements organisés</h1>
-          <p className="muted">Les événements que vous avez publiés et leurs inscrits.</p>
+    <div className="container page">
+      <div className="spread">
+        <div className="stack" style={{ '--gap': '8px' }}>
+          <h1 className="h1">Mes événements organisés</h1>
+          {data && <p className="lead">{data.length} événement{data.length > 1 ? 's' : ''} publié{data.length > 1 ? 's' : ''} · {total} inscrit{total > 1 ? 's' : ''} au total</p>}
         </div>
-        <Link to="/events/new" className="btn btn-primary">+ Publier un événement</Link>
+        <Link to="/events/new" className="btn btn-primary"><Icon name="plus" size={18} />Publier un événement</Link>
       </div>
-      {csvError && <div className="alert alert-error" role="alert">{csvError}</div>}
-      {events.length === 0 ? (
-        <EmptyState title="Vous n’avez publié aucun événement" text="Publiez votre premier événement : il apparaîtra ici avec ses inscrits." />
-      ) : (
-        <div className="row-list">
-          {events.map((e) => {
-            const open = openId === e.id;
-            const count = e.participants.length;
-            return (
-              <article key={e.id} className="card organized">
-                <div className="organized-head">
-                  <div className="row-main">
-                    <div className="event-card-top start">
-                      <CategoryBadge category={e.category} />
-                      {e.status === 'cancelled'
-                        ? <span className="badge badge-cancelled">Annulé</span>
-                        : <span className="badge badge-ok">Publié</span>}
-                    </div>
-                    <Link to={`/events/${e.id}`} className="row-title">{e.title}</Link>
-                    <span className="small muted">{formatDate(e.date)} · {e.location}</span>
-                  </div>
-                  <div className="organized-count">
-                    <strong>{count} / {e.capacity}</strong> inscrits
-                    <div className="progress" aria-hidden="true">
-                      <div className="progress-bar progress-ok" style={{ width: `${Math.round((count / e.capacity) * 100)}%` }} />
-                    </div>
-                  </div>
-                  <div className="row-actions">
-                    <Link to={`/events/${e.id}/edit`} className="btn btn-secondary">Modifier</Link>
-                    <button type="button" className="btn btn-secondary" onClick={() => handleExport(e.id)} disabled={count === 0}>Exporter CSV</button>
-                    <button type="button" className="btn btn-secondary" aria-expanded={open}
-                      onClick={() => setOpenId(open ? null : e.id)}>
-                      {open ? 'Masquer' : 'Voir'} les inscrits ({count})
-                    </button>
-                  </div>
-                </div>
-                {open && (
-                  count === 0 ? <p className="muted participants-empty">Personne n’est encore inscrit.</p> : (
-                    <div className="table-wrap">
-                      <table>
-                        <caption className="sr-only">Inscrits à {e.title}</caption>
-                        <thead><tr><th scope="col">Nom</th><th scope="col">Email</th><th scope="col">Filière</th></tr></thead>
-                        <tbody>
-                          {e.participants.map((p) => (
-                            <tr key={p._id}><td>{p.name}</td><td>{p.email}</td><td>{p.field || '—'}</td></tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  )
-                )}
-              </article>
-            );
-          })}
-        </div>
+      {feedback && <Alert tone={feedback.tone}>{feedback.text}</Alert>}
+      {loading && !data && <Loader />}
+      {error && <ErrorState error={error} onRetry={reload} />}
+      {data?.length === 0 && (
+        <EmptyState message="Vous n'avez publié aucun événement.">
+          <Link to="/events/new" className="btn btn-primary">Publier mon premier événement</Link>
+        </EmptyState>
       )}
-    </>
+      {data?.map((e) => <OrganizedEvent key={e._id} event={e} onRemove={remove} onExport={exportCsv} />)}
+    </div>
+  );
+}
+
+const PREVIEW = 5;
+
+function OrganizedEvent({ event, onRemove, onExport }) {
+  const [showAll, setShowAll] = useState(false);
+  const { day, month } = dateParts(event.date);
+  const people = showAll ? event.participants : event.participants.slice(0, PREVIEW);
+
+  return (
+    <section className="box stack" style={{ '--gap': '20px' }}>
+      <div className="row" style={{ '--gap': '20px' }}>
+        <DateBox day={day} month={month} large />
+        <div className="list-row__info">
+          <div className="row" style={{ '--gap': '8px' }}><CategoryBadge category={event.category} /><SeatStatus event={event} /></div>
+          <Link to={`/events/${event._id}`} className="h3" style={{ color: 'var(--neutral-900)' }}>{event.title}</Link>
+          <span className="muted">{formatDateTime(event.date)} · {event.location} · {event.participantsCount} inscrit{event.participantsCount > 1 ? 's' : ''} sur {event.capacity}</span>
+        </div>
+        <div className="row" style={{ '--gap': '8px' }}>
+          <button type="button" className="btn btn-ghost" onClick={() => onExport(event)} disabled={!event.participantsCount}>
+            <Icon name="download" size={18} />Exporter CSV
+          </button>
+          <Link to={`/events/${event._id}/edit`} className="btn btn-secondary">Modifier</Link>
+          <button type="button" className="btn btn-danger" onClick={() => onRemove(event)}>Supprimer</button>
+        </div>
+      </div>
+
+      {event.participantsCount === 0 ? (
+        <span className="muted">Aucun inscrit pour le moment.</span>
+      ) : (
+        <>
+          <div className="spread">
+            <span className="strong">Liste des inscrits ({event.participantsCount})</span>
+            <span className="caption" style={{ color: 'var(--neutral-400)' }}>Visible uniquement par l'organisateur</span>
+          </div>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Nom</th><th>Email</th><th>Filière</th></tr></thead>
+              <tbody>
+                {people.map((p) => (
+                  <tr key={p._id}><td>{p.name}</td><td><a href={`mailto:${p.email}`}>{p.email}</a></td><td>{p.field || '—'}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {event.participants.length > PREVIEW && (
+            <button type="button" className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setShowAll((s) => !s)}>
+              {showAll ? 'Réduire la liste' : `Voir les ${event.participants.length} inscrits`}
+            </button>
+          )}
+        </>
+      )}
+    </section>
   );
 }

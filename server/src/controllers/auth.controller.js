@@ -1,21 +1,19 @@
-const asyncHandler = require('../utils/asyncHandler');
-const authService = require('../services/auth.service');
+import * as authService from '../services/auth.service.js';
 
-// Le contrôleur ne contient pas de logique métier :
-// il lit la requête, appelle le service et choisit le code HTTP.
-const register = asyncHandler(async (req, res) => {
+// POST /api/auth/register → 201 { token, user }
+export async function register(req, res) {
   const result = await authService.register(req.body);
   res.status(201).json(result);
-});
+}
 
-const login = asyncHandler(async (req, res) => {
+// POST /api/auth/login → 200 { token, user }
+export async function login(req, res) {
   const result = await authService.login(req.body);
-  res.status(200).json(result);
-});
+  res.json(result);
+}
 
-const me = asyncHandler(async (req, res) => {
-  const user = await authService.getMe(req.user.id);
+// GET /api/auth/me → 200 { user }
+export async function me(req, res) {
+  const user = await authService.getById(req.user.id);
   res.json({ user });
-});
-
-module.exports = { register, login, me };
+}

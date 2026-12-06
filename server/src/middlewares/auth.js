@@ -1,23 +1,38 @@
-const jwt = require('jsonwebtoken');
-const { jwtSecret } = require('../config/env');
-const ApiError = require('../utils/ApiError');
+import jwt from 'jsonwebtoken';
+import { env } from '../config/env.js';
+import { ApiError } from '../utils/ApiError.js';
 
-// Vérifie l'en-tête "Authorization: Bearer <token>".
-// Si le jeton est valide, ajoute req.user = { id, role } puis passe à la suite.
-function auth(req, res, next) {
+function readToken(req) {
   const header = req.headers.authorization || '';
   const [scheme, token] = header.split(' ');
-  if (scheme !== 'Bearer' || !token) {
-    return next(ApiError.unauthorized('Jeton manquant : connectez-vous'));
-  }
+  return scheme === 'Bearer' && token ? token : null;
+}
+
+// Route réservée : jeton obligatoire, sinon 401.
+// Place req.user = { id, role } pour la suite de la chaîne.
+export function auth(req, res, next) {
+  const token = readToken(req);
+  if (!token) return next(ApiError.unauthorized('Jeton manquant'));
   try {
-    const payload = jwt.verify(token, jwtSecret);
-    req.user = { id: payload.id, role: payload.role };
-    next();
-  } catch (e) {
-    const msg = e.name === 'TokenExpiredError' ? 'Session expirée : reconnectez-vous' : 'Jeton invalide';
-    next(ApiError.unauthorized(msg));
+    const payload = jwt.verify(token, env.jwtSecret);
+    req.user = { id: payload.sub, role: payload.role };
+    return next();
+  } catch {
+    return next(ApiError.unauthorized('Jeton invalide ou expiré'));
   }
 }
 
-module.exports = auth;
+// Route publique qui adapte sa réponse si l'utilisateur est connecté
+// (ex. détail d'un événement : isRegistered). Un jeton invalide est ignoré.
+export function optionalAuth(req, res, next) {
+  const token = readToken(req);
+  if (token) {
+    try {
+      const payload = jwt.verify(token, env.jwtSecret);
+      req.user = { id: payload.sub, role: payload.role };
+    } catch {
+      /* visiteur */
+    }
+  }
+  next();
+}

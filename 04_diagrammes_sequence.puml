@@ -1,0 +1,364 @@
+' =====================================================================
+' CampusEvents — 4. DIAGRAMMES DE SÉQUENCE
+' ---------------------------------------------------------------------
+' Ce fichier contient TROIS diagrammes, un par scénario clé :
+'   4a. Connexion (F1) et restauration de la session (F2).
+'   4b. Inscription à un événement avec la règle des places (F8),
+'       y compris le cas de deux étudiants simultanés.
+'   4c. Modification d'un événement avec contrôle des droits (F7) :
+'       404, 403, 422, 409 et 200.
+' Lecture : de gauche (utilisateur) à droite (base de données).
+' Flèche pleine = appel ; flèche pointillée = réponse.
+' =====================================================================
+
+@startuml Sequence_Connexion
+title Diagramme de séquence — Connexion (F1) et restauration de session (F2)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+autonumber
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : les participants
+' ---------------------------------------------------------------
+actor "Étudiant" as U
+box "Frontend React" #E3F2FD
+  participant "Login.jsx" as UI
+  participant "AuthContext" as CTX
+  participant "api/client.js" as HTTP
+end box
+box "Backend Express" #F1F8E9
+  participant "auth.routes" as R
+  participant "validate\n(Zod)" as VAL
+  participant "auth\n(middleware JWT)" as AUTH
+  participant "AuthController" as C
+  participant "AuthService" as S
+  participant "User\n(Mongoose)" as M
+end box
+database "MongoDB" as DB
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : la connexion
+' ---------------------------------------------------------------
+== Connexion ==
+U -> UI : saisit email et mot de passe, clique « Se connecter »
+UI -> CTX : login(email, password)
+CTX -> HTTP : post("/auth/login", { email, password })
+HTTP -> R : POST /api/auth/login
+R -> VAL : valider le corps de la requête
+
+alt données invalides (email mal formé, champ vide)
+  VAL --> HTTP : 422 { message, errors[] }
+else données valides
+  VAL -> C : login(req, res, next)
+  C -> S : login(email, password)
+  S -> M : findOne({ email }).select("+password")
+  M -> DB : requête sur la collection users
+  DB --> M : document ou null
+  M --> S : user ou null
+
+  alt utilisateur introuvable
+    S --> C : throw ApiError(401)
+    C --> HTTP : 401 « Identifiants invalides »
+  else utilisateur trouvé
+    S -> S : bcrypt.compare(password, user.password)
+    alt mot de passe faux
+      S --> C : throw ApiError(401)
+      C --> HTTP : 401 « Identifiants invalides »
+    else mot de passe correct
+      S -> S : jwt.sign({ id, role }, JWT_SECRET, { expiresIn: "1d" })
+      S --> C : { token, user } (sans password)
+      C --> HTTP : 200 { token, user }
+    end
+  end
+end
+
+alt réponse 200
+  HTTP --> CTX : { token, user }
+  CTX -> CTX : localStorage.setItem("token", token)\nsetUser(user)
+  CTX --> UI : succès
+  UI --> U : redirection vers « / »
+else réponse 401 ou 422
+  HTTP --> CTX : erreur { message, errors }
+  CTX --> UI : erreur
+  UI --> U : affiche le message dans le formulaire
+end
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : le rechargement de la page (F2)
+' ---------------------------------------------------------------
+== Rechargement de la page (F2) ==
+U -> CTX : recharge le navigateur (montage de AuthProvider)
+CTX -> CTX : token = localStorage.getItem("token")
+alt aucun jeton
+  CTX --> U : visiteur non connecté
+else jeton présent
+  CTX -> HTTP : get("/auth/me")
+  HTTP -> R : GET /api/auth/me\nAuthorization: Bearer token
+  R -> AUTH : vérifier le jeton
+  AUTH -> AUTH : jwt.verify(token, JWT_SECRET)
+  alt jeton expiré ou invalide
+    AUTH --> HTTP : 401
+    HTTP --> CTX : 401
+    CTX -> CTX : logout() : supprime le jeton
+    CTX --> U : redirection vers /login (si page protégée)
+  else jeton valide
+    AUTH -> C : me(req) avec req.user = { id, role }
+    C -> M : findById(req.user.id)
+    M -> DB : requête
+    DB --> M : document
+    M --> C : user
+    C --> HTTP : 200 user
+    HTTP --> CTX : user
+    CTX --> U : reste connecté
+  end
+end
+
+@enduml
+
+
+@startuml Sequence_Inscription_Evenement
+title Diagramme de séquence — Inscription à un événement et règle des places (F8)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+autonumber
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : les participants
+' ---------------------------------------------------------------
+actor "Étudiant" as U
+box "Frontend React" #E3F2FD
+  participant "EventDetail.jsx" as UI
+  participant "api/client.js" as HTTP
+end box
+box "Backend Express" #F1F8E9
+  participant "event.routes" as R
+  participant "auth\n(middleware JWT)" as AUTH
+  participant "Registration\nController" as C
+  participant "Registration\nService" as S
+  participant "Event\n(Mongoose)" as M
+end box
+database "MongoDB" as DB
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : l'utilisateur clique sur « S'inscrire »
+' ---------------------------------------------------------------
+== Inscription ==
+U -> UI : clique « S'inscrire »
+alt utilisateur non connecté
+  UI --> U : redirection vers /login
+else utilisateur connecté
+  UI -> HTTP : post("/events/:id/registrations")
+  HTTP -> R : POST /api/events/:id/registrations\nAuthorization: Bearer token
+  R -> AUTH : vérifier le jeton
+  alt jeton absent ou invalide
+    AUTH --> HTTP : 401
+  else jeton valide
+    AUTH -> C : register(req) avec req.user.id
+    C -> S : register(eventId, userId)
+
+    ' -----------------------------------------------------------
+    ' ÉTAPE 3 : la mise à jour ATOMIQUE (cœur de la règle)
+    ' -----------------------------------------------------------
+    S -> M : findOneAndUpdate(filtre, { $addToSet: { participants: userId } }, { new: true })
+    note right of M
+      <b>filtre</b> = {
+        _id: eventId,
+        status: "published",
+        date: { $gt: maintenant },
+        participants: { $ne: userId },
+        $expr: size(participants) < capacity
+      }
+      Vérification + écriture en UNE seule
+      opération : pas de race condition.
+    end note
+    M -> DB : mise à jour atomique du document
+    DB --> M : document modifié ou null
+    M --> S : event ou null
+
+    alt event mis à jour
+      S --> C : event (participants + 1)
+      C --> HTTP : 201 { event, remainingSeats }
+    else null : on cherche la raison
+      S -> M : findById(eventId)
+      M -> DB : requête
+      DB --> M : document ou null
+      M --> S : event ou null
+      alt événement inexistant
+        S --> C : throw ApiError(404)
+        C --> HTTP : 404 « Événement introuvable »
+      else déjà inscrit
+        S --> C : throw ApiError(409)
+        C --> HTTP : 409 « Vous êtes déjà inscrit »
+      else complet
+        S --> C : throw ApiError(409)
+        C --> HTTP : 409 « Événement complet »
+      else passé ou annulé
+        S --> C : throw ApiError(409)
+        C --> HTTP : 409 « Inscriptions fermées »
+      end
+    end
+  end
+
+  ' -------------------------------------------------------------
+  ' ÉTAPE 4 : mise à jour de l'interface
+  ' -------------------------------------------------------------
+  alt 201
+    HTTP --> UI : event à jour
+    UI --> U : bouton « Se désinscrire », places restantes - 1
+  else 401
+    HTTP --> UI : erreur 401
+    UI --> U : déconnexion et redirection vers /login
+  else 404 ou 409
+    HTTP --> UI : { message }
+    UI --> U : affiche le message d'erreur
+  end
+end
+
+' ---------------------------------------------------------------
+' ÉTAPE 5 : cas concurrent — deux étudiants, une seule place
+' ---------------------------------------------------------------
+== Cas concurrent : il reste 1 place, deux étudiants cliquent en même temps ==
+par requête de l'étudiant A
+  S -> M : findOneAndUpdate(filtre A)
+  M -> DB : mise à jour atomique
+  DB --> M : document (participants = capacity)
+  M --> S : event
+  S --> C : 201 pour A
+else requête de l'étudiant B
+  S -> M : findOneAndUpdate(filtre B)
+  M -> DB : mise à jour atomique
+  DB --> M : null (size(participants) < capacity est faux)
+  M --> S : null
+  S --> C : 409 « Événement complet » pour B
+end
+note over S, DB
+  MongoDB traite les deux mises à jour du même document l'une après l'autre.
+  La seconde ne correspond plus au filtre : jamais plus d'inscrits que de places.
+end note
+
+' ---------------------------------------------------------------
+' ÉTAPE 6 : désinscription (rappel)
+' ---------------------------------------------------------------
+== Désinscription ==
+U -> UI : clique « Se désinscrire »
+UI -> HTTP : delete("/events/:id/registrations")
+HTTP -> R : DELETE /api/events/:id/registrations
+R -> AUTH : vérifier le jeton
+AUTH -> C : unregister(req)
+C -> S : unregister(eventId, userId)
+S -> M : findByIdAndUpdate(eventId, { $pull: { participants: userId } })
+M -> DB : mise à jour
+DB --> M : document ou null
+M --> S : event ou null
+S --> C : ok (ou 404)
+C --> HTTP : 204 No Content
+HTTP --> UI : succès
+UI --> U : bouton « S'inscrire », places restantes + 1
+
+@enduml
+
+
+@startuml Sequence_Modification_Evenement
+title Diagramme de séquence — Modification d'un événement et contrôle des droits (F7)
+
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam sequenceMessageAlign left
+autonumber
+
+' ---------------------------------------------------------------
+' ÉTAPE 1 : les participants
+' ---------------------------------------------------------------
+actor "Utilisateur connecté" as U
+box "Frontend React" #E3F2FD
+  participant "EventEdit.jsx\n(EventForm)" as UI
+  participant "api/client.js" as HTTP
+end box
+box "Backend Express" #F1F8E9
+  participant "event.routes" as R
+  participant "auth" as AUTH
+  participant "isOwnerOrAdmin" as OWN
+  participant "validate\n(Zod)" as VAL
+  participant "EventController" as C
+  participant "EventService" as S
+  participant "Event\n(Mongoose)" as M
+end box
+database "MongoDB" as DB
+
+' ---------------------------------------------------------------
+' ÉTAPE 2 : envoi du formulaire
+' ---------------------------------------------------------------
+U -> UI : modifie le formulaire, clique « Enregistrer »
+UI -> HTTP : put("/events/:id", données)
+HTTP -> R : PUT /api/events/:id\nAuthorization: Bearer token
+
+' ---------------------------------------------------------------
+' ÉTAPE 3 : chaîne de middlewares (auth -> droits -> validation)
+' ---------------------------------------------------------------
+R -> AUTH : vérifier le jeton
+alt jeton invalide
+  AUTH --> HTTP : 401
+else jeton valide
+  AUTH -> OWN : next() avec req.user
+  OWN -> M : findById(id)
+  M -> DB : requête
+  DB --> M : document ou null
+  M --> OWN : event ou null
+
+  alt événement introuvable
+    OWN --> HTTP : 404 « Événement introuvable »
+  else event.organizer != req.user.id ET role != "admin"
+    OWN --> HTTP : 403 « Action non autorisée »
+  else organisateur ou administrateur
+    OWN -> VAL : next() avec req.event
+    alt données invalides (date passée, capacité < 1, titre trop court)
+      VAL --> HTTP : 422 { errors[] }
+    else données valides
+      VAL -> C : update(req, res, next)
+      C -> S : update(req.event, données)
+
+      ' ---------------------------------------------------------
+      ' ÉTAPE 4 : règle RG8 sur la capacité
+      ' ---------------------------------------------------------
+      alt nouvelle capacité < participants.length
+        S --> C : throw ApiError(409)
+        C --> HTTP : 409 « Capacité inférieure au nombre d'inscrits »
+      else capacité correcte
+        S -> M : event.set(données) ; event.save()
+        M -> DB : mise à jour
+        DB --> M : document modifié
+        M --> S : event
+        S --> C : event
+        C --> HTTP : 200 event
+      end
+    end
+  end
+end
+
+' ---------------------------------------------------------------
+' ÉTAPE 5 : affichage du résultat
+' ---------------------------------------------------------------
+alt 200
+  HTTP --> UI : event modifié
+  UI --> U : redirection vers /events/:id
+else 401
+  HTTP --> UI : erreur
+  UI --> U : redirection vers /login
+else 403 ou 404
+  HTTP --> UI : { message }
+  UI --> U : affiche le message
+else 409 ou 422
+  HTTP --> UI : { message, errors[] }
+  UI --> U : affiche les erreurs sous les champs
+end
+
+note over AUTH, OWN
+  Le contrôle 403 est fait CÔTÉ SERVEUR :
+  un appel direct depuis Postman est aussi refusé.
+end note
+
+@enduml
